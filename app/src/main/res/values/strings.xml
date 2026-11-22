@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">DotCell Demo</string>
+    <string name="accessibility_description">현재 접근성 포커스의 텍스트를 DotCell 앱에 전달합니다.</string>
+</resources>

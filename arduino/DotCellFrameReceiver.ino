@@ -1,0 +1,144 @@
+// DotCell 4-cell / 12-servo Bluetooth frame receiver.
+// PCA9685 @ 0x40, LCD 16x2 @ 0x3F, classic BT SPP @ SoftwareSerial(2,3).
+// PROTOCOL: F,<sequence>,<24 bits of 0/1>\n
+// ACK: ACK,<sequence>,<changed servos>\n
+// Each braille cell: bits in dot order [1,2,3,4,5,6].
+// Motor = cell*3 + row, with left/right dot pairs (1,4), (2,5), (3,6).
+// Calibrate the angle targets and physical motor-to-dot mapping before connecting power.
+
+#include <Wire.h>
+#include <Adafruit_PWMServoDriver.h>
+#include <SoftwareSerial.h>
+#include <LiquidCrystal_I2C.h>
+#include <string.h>
+
+Adafruit_PWMServoDriver pwm(0x40);
+LiquidCrystal_I2C lcd(0x3F, 16, 2);
+SoftwareSerial BT(2, 3);  // Arduino RX=2 (to module TX), TX=3 (to module RX)
+
+const uint8_t BUZZER_PIN = 5;
+const uint8_t CHANNEL_COUNT = 12;
+const uint16_t SETTLING_MS = 450; // Timing estimate: calibrate for actual servo/drum.
+
+// Copied from the previous sketch's command end positions:
+// '00' => turn_q3 => 560; '01' => turn_q1 => 247;
+// '10' => turn_q2 => 403; '11' => turn_q4 => 90.
+// These values are NOT universally safe servo angles.
+const uint16_t PULSE_BY_PAIR[4] = {560, 247, 403, 90};
+
+// Remap if mechanical wiring doesn't follow cell 0..3, row 0..2.
+const uint8_t MOTOR_CHANNEL[CHANNEL_COUNT] = {0,1,2,3,4,5,6,7,8,9,10,11};
+int8_t currentPair[CHANNEL_COUNT]; // -1 means unknown.
+
+struct LineBuffer {
+  char text[48];
+  uint8_t length;
+};
+LineBuffer fromUsb, fromBt;
+
+void lcdStatus(const char* upper, const char* lower) {
+  lcd.clear();
+  lcd.setCursor(0, 0);
+  lcd.print(upper);
+  lcd.setCursor(0, 1);
+  lcd.print(lower);
+}
+
+void handleLine(char* line, Stream& reply) {
+  // F,<sequence>,<24bits>
+  if (line[0] != 'F' || line[1] != ',') {
+    reply.println(F("ERR,TYPE"));
+    return;
+  }
+  char* comma = strchr(line + 2, ',');
+  if (comma == NULL) {
+    reply.println(F("ERR,FORMAT"));
+    return;
+  }
+  *comma = '\0';
+  char* id = line + 2;
+  char* bits = comma + 1;
+  if (strlen(id) == 0 || strlen(id) > 4 || strlen(bits) != 24) {
+    reply.println(F("ERR,LENGTH"));
+    return;
+  }
+  for (char* p = id; *p; ++p) {
+    if (*p < '0' || *p > '9') {
+      reply.println(F("ERR,ID"));
+      return;
+    }
+  }
+  for (uint8_t i = 0; i < 24; ++i) {
+    if (bits[i] != '0' && bits[i] != '1') {
+      reply.println(F("ERR,BITS"));
+      return;
+    }
+  }
+
+  uint8_t changed = 0;
+  for (uint8_t cell = 0; cell < 4; ++cell) {
+    for (uint8_t row = 0; row < 3; ++row) {
+      const uint8_t motor = cell * 3 + row;
+      const bool left = bits[cell * 6 + row] == '1';
+      const bool right = bits[cell * 6 + row + 3] == '1';
+      const uint8_t pair = (left ? 2 : 0) | (right ? 1 : 0);
+      if (currentPair[motor] != (int8_t)pair) {
+        pwm.setPWM(MOTOR_CHANNEL[motor], 0, PULSE_BY_PAIR[pair]);
+        currentPair[motor] = pair;
+        ++changed;
+      }
+    }
+  }
+  if (changed) delay(SETTLING_MS);
+
+  char msg[17];
+  snprintf(msg, sizeof(msg), "Frame %s", id);
+  char result[17];
+  snprintf(result, sizeof(result), "Moved: %u / 12", (unsigned)changed);
+  lcdStatus(msg, result);
+
+  reply.print(F("ACK,"));
+  reply.print(id);
+  reply.print(',');
+  reply.println(changed);
+  if (changed) tone(BUZZER_PIN, 1050, 65);
+}
+
+void pollLine(Stream& input, LineBuffer& line) {
+  while (input.available()) {
+    const char c = (char)input.read();
+    if (c == '\r') continue;
+    if (c == '\n') {
+      if (line.length > 0) {
+        line.text[line.length] = '\0';
+        handleLine(line.text, input);
+        line.length = 0;
+      }
+    } else if (line.length < sizeof(line.text) - 1) {
+      line.text[line.length++] = c;
+    } else {
+      line.length = 0;
+      input.println(F("ERR,OVERFLOW"));
+    }
+  }
+}
+
+void setup() {
+  Serial.begin(9600);
+  BT.begin(9600);
+  Wire.begin();
+  pinMode(BUZZER_PIN, OUTPUT);
+  pwm.begin();
+  pwm.setPWMFreq(50);
+  lcd.init();
+  lcd.backlight();
+  for (uint8_t i = 0; i < CHANNEL_COUNT; ++i) currentPair[i] = -1;
+  fromUsb.length = 0;
+  fromBt.length = 0;
+  lcdStatus("DotCell 4 cells", "Waiting frame");
+}
+
+void loop() {
+  pollLine(Serial, fromUsb);
+  pollLine(BT, fromBt);
+}
