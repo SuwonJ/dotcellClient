@@ -9,7 +9,7 @@ A small, native Android **Kotlin + XML + Material Components** demonstration app
 - **Korean OCR** from an image selected through Android's file/photo chooser, using the on-device ML Kit Korean Text Recognition model.
 - **External input:** `NotificationListenerService` forwards new notification text; `AccessibilityService` forwards the currently focused node's accessible text (not a full-screen reader).
 - **Classic Bluetooth SPP** (typical HC-05 / HC-06) with paired-device selection, ACK verification and one retry on missing ACK.
-- **Matching Arduino firmware** using PCA9685 + `SoftwareSerial` for independent 12-motor control and change-only updates.
+- **Matching Arduino firmware** using PCA9685 + `SoftwareSerial(A2, A3)` for independent 12-motor control and change-only updates. On a Nano, connect Bluetooth module **TX → A2 (Arduino RX)** and **RX ← A3 (Arduino TX)**; provide appropriate logic-level shifting if the module RX pin is not 5V-tolerant. **No Hall sensor or position feedback:** the firmware caches only commanded servo states and sends all 12 positions on the first frame after boot.
 
 ## Import and build
 
