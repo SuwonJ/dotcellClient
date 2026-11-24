@@ -1,7 +1,7 @@
 // DotCell 4-cell / 12-servo Bluetooth frame receiver.
-// PCA9685 @ 0x40, LCD 16x2 @ 0x3F, classic BT SPP @ SoftwareSerial(2,3).
-// PROTOCOL: F,<sequence>,<24 bits of 0/1>\n
-// ACK: ACK,<sequence>,<changed servos>\n
+// PCA9685 @ 0x40, LCD 16x2 @ 0x3F, classic BT SPP @ SoftwareSerial(A2,A3).
+// PROTOCOL: F,<sequence>,<24 bits of 0/1>, followed by newline.
+// ACK: ACK,<sequence>,<changed servos>, followed by newline.
 // Each braille cell: bits in dot order [1,2,3,4,5,6].
 // Motor = cell*3 + row, with left/right dot pairs (1,4), (2,5), (3,6).
 // Calibrate the angle targets and physical motor-to-dot mapping before connecting power.
@@ -14,7 +14,7 @@
 
 Adafruit_PWMServoDriver pwm(0x40);
 LiquidCrystal_I2C lcd(0x3F, 16, 2);
-SoftwareSerial BT(2, 3);  // Arduino RX=2 (to module TX), TX=3 (to module RX)
+SoftwareSerial BT(A2, A3);  // Arduino RX=A2 (module TX), TX=A3 (module RX)
 
 const uint8_t BUZZER_PIN = 5;
 const uint8_t CHANNEL_COUNT = 12;
@@ -28,7 +28,10 @@ const uint16_t PULSE_BY_PAIR[4] = {560, 247, 403, 90};
 
 // Remap if mechanical wiring doesn't follow cell 0..3, row 0..2.
 const uint8_t MOTOR_CHANNEL[CHANNEL_COUNT] = {0,1,2,3,4,5,6,7,8,9,10,11};
-int8_t currentPair[CHANNEL_COUNT]; // -1 means unknown.
+// OPEN-LOOP CONTROL: No Hall sensors, encoders, limit switches or servo feedback.
+// This cache is the last COMMANDED drum state, not the actual shaft position.
+// After a reset, -1 forces the first incoming frame to command all 12 servos.
+int8_t commandedPair[CHANNEL_COUNT]; // -1 = not commanded since boot.
 
 struct LineBuffer {
   char text[48];
@@ -82,13 +85,14 @@ void handleLine(char* line, Stream& reply) {
       const bool left = bits[cell * 6 + row] == '1';
       const bool right = bits[cell * 6 + row + 3] == '1';
       const uint8_t pair = (left ? 2 : 0) | (right ? 1 : 0);
-      if (currentPair[motor] != (int8_t)pair) {
+      if (commandedPair[motor] != (int8_t)pair) {
         pwm.setPWM(MOTOR_CHANNEL[motor], 0, PULSE_BY_PAIR[pair]);
-        currentPair[motor] = pair;
+        commandedPair[motor] = pair;
         ++changed;
       }
     }
   }
+  // Fixed settling delay only; there is no sensor-based arrival confirmation.
   if (changed) delay(SETTLING_MS);
 
   char msg[17];
@@ -97,6 +101,7 @@ void handleLine(char* line, Stream& reply) {
   snprintf(result, sizeof(result), "Moved: %u / 12", (unsigned)changed);
   lcdStatus(msg, result);
 
+  // ACK confirms command dispatch/settling delay, NOT measured servo position.
   reply.print(F("ACK,"));
   reply.print(id);
   reply.print(',');
@@ -132,7 +137,7 @@ void setup() {
   pwm.setPWMFreq(50);
   lcd.init();
   lcd.backlight();
-  for (uint8_t i = 0; i < CHANNEL_COUNT; ++i) currentPair[i] = -1;
+  for (uint8_t i = 0; i < CHANNEL_COUNT; ++i) commandedPair[i] = -1;
   fromUsb.length = 0;
   fromBt.length = 0;
   lcdStatus("DotCell 4 cells", "Waiting frame");
