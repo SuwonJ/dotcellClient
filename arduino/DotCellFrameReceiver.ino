@@ -2,6 +2,7 @@
 // PCA9685 @ 0x40, LCD 16x2 @ 0x3F, classic BT SPP @ SoftwareSerial(A2,A3).
 // PROTOCOL: F,<sequence>,<24 bits of 0/1>, followed by newline.
 // ACK: ACK,<sequence>,<changed servos>, followed by newline.
+// Legacy bench mode: send 00, 01, 10, or 11 to sweep all 12 motors like the original sketch.
 // Each braille cell: bits in dot order [1,2,3,4,5,6].
 // Motor = cell*3 + row, with left/right dot pairs (1,4), (2,5), (3,6).
 // Calibrate the angle targets and physical motor-to-dot mapping before connecting power.
@@ -25,6 +26,9 @@ const uint16_t SETTLING_MS = 450; // Timing estimate: calibrate for actual servo
 // '10' => turn_q2 => 403; '11' => turn_q4 => 90.
 // These values are NOT universally safe servo angles.
 const uint16_t PULSE_BY_PAIR[4] = {560, 247, 403, 90};
+// The original q1/q2/q3/q4 sweep starts are 90/247/403/560.
+const uint16_t LEGACY_START_BY_PAIR[4] = {403, 90, 247, 560};
+const uint8_t PWM_STEP = 5;
 
 // Remap if mechanical wiring doesn't follow cell 0..3, row 0..2.
 const uint8_t MOTOR_CHANNEL[CHANNEL_COUNT] = {0,1,2,3,4,5,6,7,8,9,10,11};
@@ -47,7 +51,54 @@ void lcdStatus(const char* upper, const char* lower) {
   lcd.print(lower);
 }
 
+// Equivalent to the original 5-tick PWM sweep (no extra step delay).
+// This sends servo commands sequentially. Physical motor motion may overlap.
+void sweepPWM(uint8_t channel, uint16_t from, uint16_t to) {
+  if (from < to) {
+    for (int16_t p = from; p < to; p += PWM_STEP)
+      pwm.setPWM(channel, 0, (uint16_t)p);
+  } else if (from > to) {
+    for (int16_t p = from; p > to; p -= PWM_STEP)
+      pwm.setPWM(channel, 0, (uint16_t)p);
+  }
+  pwm.setPWM(channel, 0, to);
+}
+
+// No feedback sensor: commandedPair means only "last requested position".
+// Force legacy sweep to reproduce the original 00/01/10/11 behavior.
+bool moveMotor(uint8_t motor, uint8_t pair, bool legacySweep = false) {
+  if (!legacySweep && commandedPair[motor] == (int8_t)pair) return false;
+  uint16_t from = (legacySweep || commandedPair[motor] < 0)
+    ? LEGACY_START_BY_PAIR[pair]
+    : PULSE_BY_PAIR[commandedPair[motor]];
+  sweepPWM(MOTOR_CHANNEL[motor], from, PULSE_BY_PAIR[pair]);
+  commandedPair[motor] = pair;
+  return true;
+}
+
+void handleLegacyCommand(const char* line, Stream& reply) {
+  const uint8_t pair = (line[0] == '1' ? 2 : 0) | (line[1] == '1' ? 1 : 0);
+  for (uint8_t motor = 0; motor < CHANNEL_COUNT; ++motor)
+    moveMotor(motor, pair, true); // Always sweep as in the original sketch.
+  delay(SETTLING_MS);
+  lcdStatus("Legacy all 12", line);
+  reply.print(F("OK,"));
+  reply.println(line);
+}
+
 void handleLine(char* line, Stream& reply) {
+  if (strcmp(line, "PING") == 0) {
+    reply.println(F("PONG"));
+    return;
+  }
+  // Legacy two-bit commands still work for all 12 motors over USB or BT.
+  if (strlen(line) == 2 &&
+      (line[0] == '0' || line[0] == '1') &&
+      (line[1] == '0' || line[1] == '1')) {
+    handleLegacyCommand(line, reply);
+    return;
+  }
+
   // F,<sequence>,<24bits>
   if (line[0] != 'F' || line[1] != ',') {
     reply.println(F("ERR,TYPE"));
@@ -85,11 +136,7 @@ void handleLine(char* line, Stream& reply) {
       const bool left = bits[cell * 6 + row] == '1';
       const bool right = bits[cell * 6 + row + 3] == '1';
       const uint8_t pair = (left ? 2 : 0) | (right ? 1 : 0);
-      if (commandedPair[motor] != (int8_t)pair) {
-        pwm.setPWM(MOTOR_CHANNEL[motor], 0, PULSE_BY_PAIR[pair]);
-        commandedPair[motor] = pair;
-        ++changed;
-      }
+      if (moveMotor(motor, pair)) ++changed;
     }
   }
   // Fixed settling delay only; there is no sensor-based arrival confirmation.
