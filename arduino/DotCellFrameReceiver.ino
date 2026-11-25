@@ -5,6 +5,7 @@
 // Legacy bench mode: send 00, 01, 10, or 11 to sweep all 12 motors like the original sketch.
 // Each braille cell: bits in dot order [1,2,3,4,5,6].
 // Motor = cell*3 + row, with left/right dot pairs (1,4), (2,5), (3,6).
+// Mechanical left/right is mirrored on all drums; frame decoding compensates.
 // Calibrate the angle targets and physical motor-to-dot mapping before connecting power.
 
 #include <Wire.h>
@@ -17,9 +18,10 @@ Adafruit_PWMServoDriver pwm(0x40);
 LiquidCrystal_I2C lcd(0x3F, 16, 2);
 SoftwareSerial BT(A2, A3);  // Arduino RX=A2 (module TX), TX=A3 (module RX)
 
-const uint8_t BUZZER_PIN = 5;
+const uint8_t BUZZER_PIN = 5; // Existing DotCell wiring; use 8 only if physically connected to D8.
 const uint8_t CHANNEL_COUNT = 12;
 const uint16_t SETTLING_MS = 450; // Timing estimate: calibrate for actual servo/drum.
+const bool MIRROR_LEFT_RIGHT = true; // All 12 drums; turn off if hardware is reoriented.
 
 // Copied from the previous sketch's command end positions:
 // '00' => turn_q3 => 560; '01' => turn_q1 => 247;
@@ -42,6 +44,18 @@ struct LineBuffer {
   uint8_t length;
 };
 LineBuffer fromUsb, fromBt;
+
+// Short excerpt of the supplied startup melody; plays once at power-on.
+// 6 notes, 800 ms total including the spaces between notes.
+void playStartupMelody() {
+  const uint16_t notes[] = {554, 740, 698, 622, 554, 466};
+  const uint16_t durations[] = {160, 100, 100, 100, 160, 180};
+  for (uint8_t i = 0; i < sizeof(notes) / sizeof(notes[0]); ++i) {
+    tone(BUZZER_PIN, notes[i], durations[i] * 9 / 10);
+    delay(durations[i]);
+    noTone(BUZZER_PIN);
+  }
+}
 
 void lcdStatus(const char* upper, const char* lower) {
   lcd.clear();
@@ -129,13 +143,23 @@ void handleLine(char* line, Stream& reply) {
     }
   }
 
+  // Log the validated original frame to USB only; one line per braille cell.
+  Serial.println(F("Received bits:"));
+  for (uint8_t i = 0; i < 24; ++i) {
+    Serial.print(bits[i]);
+    if ((i + 1) % 6 == 0) Serial.println();
+  }
+
   uint8_t changed = 0;
   for (uint8_t cell = 0; cell < 4; ++cell) {
     for (uint8_t row = 0; row < 3; ++row) {
       const uint8_t motor = cell * 3 + row;
       const bool left = bits[cell * 6 + row] == '1';
       const bool right = bits[cell * 6 + row + 3] == '1';
-      const uint8_t pair = (left ? 2 : 0) | (right ? 1 : 0);
+      // Swap the two columns, not the row order or cell order.
+      const uint8_t pair = MIRROR_LEFT_RIGHT
+        ? ((left ? 1 : 0) | (right ? 2 : 0))
+        : ((left ? 2 : 0) | (right ? 1 : 0));
       if (moveMotor(motor, pair)) ++changed;
     }
   }
@@ -187,6 +211,8 @@ void setup() {
   for (uint8_t i = 0; i < CHANNEL_COUNT; ++i) commandedPair[i] = -1;
   fromUsb.length = 0;
   fromBt.length = 0;
+  lcdStatus("DotCell 4 cells", "Starting...");
+  playStartupMelody();
   lcdStatus("DotCell 4 cells", "Waiting frame");
 }
 
