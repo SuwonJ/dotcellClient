@@ -40,6 +40,7 @@ class MainActivity : AppCompatActivity() {
 
     private var devices = listOf<BluetoothDevice>()
     private var selectedDevice: BluetoothDevice? = null
+    private var documentCells = emptyList<Int>()
     private var pages = listOf(listOf(0, 0, 0, 0))
     private var page = 0
     private var pendingBtAction: (() -> Unit)? = null
@@ -113,9 +114,9 @@ class MainActivity : AppCompatActivity() {
             convertText(textInput.text.toString(), shouldSend = false)
         }
         findViewById<MaterialButton>(R.id.ocrButton).setOnClickListener { selectImage.launch("image/*") }
-        findViewById<MaterialButton>(R.id.sendButton).setOnClickListener { sendCurrentPage() }
-        prevButton.setOnClickListener { if (page > 0) { page--; updatePreview(); if (BluetoothLink.isConnected) sendCurrentPage() } }
-        nextButton.setOnClickListener { if (page < pages.lastIndex) { page++; updatePreview(); if (BluetoothLink.isConnected) sendCurrentPage() } }
+        findViewById<MaterialButton>(R.id.sendButton).setOnClickListener { sendWholeDocument() }
+        prevButton.setOnClickListener { if (page > 0) { page--; updatePreview() } }
+        nextButton.setOnClickListener { if (page < pages.lastIndex) { page++; updatePreview() } }
         findViewById<MaterialButton>(R.id.notificationSettings).setOnClickListener {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
@@ -203,16 +204,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun convertText(text: String, shouldSend: Boolean) {
         val translated = BrailleEngine.translate(text)
+        documentCells = translated.cells
         pages = translated.pages
         page = 0
         translationNotice.text = buildString {
             append("한글은 자모 분해 기반 데모 점역(약자·문맥 규칙 미적용). ")
             if (translated.korean) append("한글 ${translated.cells.size}셀. ")
             if (translated.unsupported > 0) append("미지원 문자 ${translated.unsupported}개는 ⠿로 표시. ")
+            if (translated.cells.size > BluetoothLink.MAX_DOCUMENT_CELLS) {
+                append("Arduino 전송 한도 ${BluetoothLink.MAX_DOCUMENT_CELLS}셀 초과. ")
+            }
             if (text.length > 1200) append("입력 1200자까지만 처리.")
         }
         updatePreview()
-        if (shouldSend && BluetoothLink.isConnected) sendCurrentPage()
+        if (shouldSend && BluetoothLink.isConnected) sendWholeDocument()
     }
 
     private fun updatePreview() {
@@ -224,15 +229,25 @@ class MainActivity : AppCompatActivity() {
         nextButton.isEnabled = page < pages.lastIndex
     }
 
-    private fun sendCurrentPage() {
-        val cells = pages[page].toList()
-        transportStatus.text = "출력 중… ${page + 1}/${pages.size}"
-        BluetoothLink.send(cells) { result ->
+    private fun sendWholeDocument() {
+        if (!BluetoothLink.isConnected) {
+            transportStatus.text = "출력 실패 · 먼저 DotCell에 연결하세요."
+            return
+        }
+        if (documentCells.size > BluetoothLink.MAX_DOCUMENT_CELLS) {
+            transportStatus.text =
+                "출력 실패 · ${documentCells.size}셀 / 최대 ${BluetoothLink.MAX_DOCUMENT_CELLS}셀"
+            return
+        }
+
+        transportStatus.text = "전체 전송 중… ${documentCells.size}셀 · ${pages.size}페이지"
+        BluetoothLink.sendDocument(documentCells) { result ->
             result.onSuccess { ack ->
-                val changed = ack.split(',').getOrNull(2) ?: "?"
-                transportStatus.text = "출력 확인 · 변경 모터 $changed / 12 · $ack"
+                val pageCount = ack.split(',').getOrNull(3) ?: pages.size.toString()
+                transportStatus.text =
+                    "전송 완료 · ${documentCells.size}셀 · ${pageCount}페이지 · IR 자동 넘김 대기"
             }.onFailure { e ->
-                transportStatus.text = "출력 실패 · ${e.message}"
+                transportStatus.text = "전송 실패 · ${e.message}"
                 updateConnection(preserveStatus = true)
             }
         }

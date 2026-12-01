@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
@@ -15,11 +16,16 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /** Classic Bluetooth SPP (HC-05 / HC-06), not BLE. */
 object BluetoothLink {
+    const val MAX_DOCUMENT_CELLS = 512
+    private const val DOCUMENT_CHUNK_CELLS = 16
+    private const val RESPONSE_TIMEOUT_MS = 2200L
+
     private val sppUuid = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val seq = AtomicInteger(0)
-    private val acks = LinkedBlockingQueue<String>()
+    private val responses = LinkedBlockingQueue<String>()
+
     @Volatile private var socket: BluetoothSocket? = null
     @Volatile var deviceName: String? = null
         private set
@@ -40,7 +46,8 @@ object BluetoothLink {
                     try {
                         BufferedReader(InputStreamReader(active.inputStream, Charsets.US_ASCII)).use { reader ->
                             reader.forEachLine { line ->
-                                if (line.startsWith("ACK,")) acks.offer(line)
+                                val clean = line.trim()
+                                if (clean.isNotEmpty()) responses.offer(clean)
                             }
                         }
                     } catch (_: Exception) { /* Socket closed or connection lost. */ }
@@ -60,35 +67,107 @@ object BluetoothLink {
         val old = socket
         socket = null
         deviceName = null
-        acks.clear()
+        responses.clear()
         try { old?.close() } catch (_: Exception) { }
     }
 
-    /** ACK is emitted only after a firmware frame has been applied and settling delay elapsed. */
+    private fun nextId(): Int = seq.updateAndGet { (it + 1) % 10000 }
+
+    /**
+     * Sends one command and waits for its matching ACK. The firmware makes B/D/E commands
+     * idempotent, so one retransmission is safe if an ACK is lost.
+     */
+    private fun exchange(
+        active: BluetoothSocket,
+        command: String,
+        id: Int,
+        accept: (List<String>) -> Boolean
+    ): String {
+        var lastError: String? = null
+        repeat(2) {
+            active.outputStream.write((command + "\n").toByteArray(Charsets.US_ASCII))
+            active.outputStream.flush()
+
+            val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(RESPONSE_TIMEOUT_MS)
+            while (System.nanoTime() < deadline) {
+                val remaining = deadline - System.nanoTime()
+                val line = responses.poll(remaining.coerceAtLeast(1), TimeUnit.NANOSECONDS) ?: break
+                val parts = line.split(',')
+
+                if (parts.firstOrNull() == "ERR") {
+                    val errorId = parts.getOrNull(1)?.toIntOrNull()
+                    if (errorId == null || errorId == id) {
+                        lastError = line
+                        break
+                    }
+                }
+                if (parts.firstOrNull() == "ACK" && parts.getOrNull(1) == id.toString() && accept(parts)) {
+                    return line
+                }
+                // PAGE/PONG/ACK for another transaction is intentionally ignored here.
+            }
+        }
+        error(lastError ?: "ACK 시간 초과: Arduino 펌웨어/연결을 확인하세요.")
+    }
+
+    /** Legacy/manual 4-cell frame. Kept for bench testing and backwards compatibility. */
     fun send(cells: List<Int>, done: (Result<String>) -> Unit) {
         val bits = BrailleEngine.frameBits(cells)
-        val id = seq.updateAndGet { (it + 1) % 10000 }
+        val id = nextId()
         worker.execute {
             try {
                 val active = socket ?: error("먼저 블루투스를 연결하세요.")
-                val frame = "F,$id,$bits\n".toByteArray(Charsets.US_ASCII)
-                acks.clear()
-                var ack: String? = null
-                repeat(2) {
-                    if (ack == null) {
-                        active.outputStream.write(frame)
-                        active.outputStream.flush()
-                        // Ignore stale/other acknowledgements, with bounded wait.
-                        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(2200)
-                        while (System.nanoTime() < deadline && ack == null) {
-                            val remaining = deadline - System.nanoTime()
-                            val line = acks.poll(remaining.coerceAtLeast(1), TimeUnit.NANOSECONDS) ?: break
-                            if (line.split(',').getOrNull(1) == id.toString()) ack = line
-                        }
+                responses.clear()
+                val ack = exchange(active, "F,$id,$bits", id) { parts ->
+                    parts.size >= 3 && parts[2].toIntOrNull() != null
+                }
+                main.post { done(Result.success(ack)) }
+            } catch (e: Exception) {
+                main.post { done(Result.failure(e)) }
+            }
+        }
+    }
+
+    /**
+     * Uploads the complete translated braille document once. Arduino stores it locally and
+     * handles physical page advancement from its IR sensor, four cells at a time.
+     *
+     * Protocol:
+     *   B,<id>,<cell-count>
+     *   D,<id>,<offset>,<hex cell bytes>   (16 cells per chunk)
+     *   E,<id>
+     */
+    fun sendDocument(cells: List<Int>, done: (Result<String>) -> Unit) {
+        val payload = cells.toList()
+        val id = nextId()
+        worker.execute {
+            try {
+                require(payload.size <= MAX_DOCUMENT_CELLS) {
+                    "문서가 ${payload.size}셀입니다. 현재 프로토타입 한도는 ${MAX_DOCUMENT_CELLS}셀입니다."
+                }
+                require(payload.all { it in 0..0x3F }) { "잘못된 6점 점자 셀 값이 있습니다." }
+
+                val active = socket ?: error("먼저 블루투스를 연결하세요.")
+                responses.clear()
+
+                exchange(active, "B,$id,${payload.size}", id) { parts ->
+                    parts.getOrNull(2) == "B"
+                }
+
+                payload.chunked(DOCUMENT_CHUNK_CELLS).forEachIndexed { chunkIndex, chunk ->
+                    val offset = chunkIndex * DOCUMENT_CHUNK_CELLS
+                    val hex = chunk.joinToString("") {
+                        String.format(Locale.US, "%02X", it and 0x3F)
+                    }
+                    exchange(active, "D,$id,$offset,$hex", id) { parts ->
+                        parts.getOrNull(2) == "D" && parts.getOrNull(3)?.toIntOrNull() != null
                     }
                 }
-                if (ack == null) error("ACK 시간 초과: Arduino 펌웨어/연결을 확인하세요.")
-                main.post { done(Result.success(ack!!)) }
+
+                val ack = exchange(active, "E,$id", id) { parts ->
+                    parts.getOrNull(2) == "E"
+                }
+                main.post { done(Result.success(ack)) }
             } catch (e: Exception) {
                 main.post { done(Result.failure(e)) }
             }

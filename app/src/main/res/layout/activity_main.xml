@@ -117,7 +117,7 @@
                             android:text="이전" />
                         <com.google.android.material.button.MaterialButton android:id="@+id/sendButton"
                             android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
-                            android:layout_marginHorizontal="8dp" android:text="출력" />
+                            android:layout_marginHorizontal="8dp" android:text="전체 전송" />
                         <com.google.android.material.button.MaterialButton android:id="@+id/nextButton"
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
@@ -126,7 +126,7 @@
                     <TextView android:id="@+id/transportStatus"
                         android:layout_width="match_parent" android:layout_height="wrap_content"
                         android:layout_marginTop="8dp" android:textSize="12sp"
-                        android:text="24비트 프레임 · 12개 서보 · 변경점 갱신" />
+                        android:text="전체 문서 전송 · Arduino 저장 · IR 손 이탈 자동 넘김" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -180,12 +180,12 @@
                         android:text="04  외부 입력" />
                     <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                         android:layout_marginTop="6dp" android:textSize="13sp"
-                        android:text="알림과 다른 앱의 접근성 포커스를 수집합니다. 앱이 열려 있을 때만 수신·출력하는 데모입니다." />
+                        android:text="알림과 다른 앱의 접근성 포커스를 수집합니다. 연결이 유지되는 동안 전체 내용을 DotCell로 전송합니다." />
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/autoOutputSwitch"
                         android:layout_width="match_parent" android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="수신 시 연결된 DotCell에 자동 출력" />
+                        android:text="수신 시 전체 내용을 DotCell에 자동 전송" />
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
                         android:orientation="horizontal" android:layout_marginTop="8dp">
                         <com.google.android.material.button.MaterialButton

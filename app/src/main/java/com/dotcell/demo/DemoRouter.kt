@@ -21,8 +21,11 @@ object DemoRouter {
     fun onIncoming(context: Context, source: String, text: String) {
         IncomingBus.publish(source, text)
         if (isAutoOutputEnabled(context) && BluetoothLink.isConnected) {
-            val firstPage = BrailleEngine.translate(text.take(400)).pages.first()
-            BluetoothLink.send(firstPage) { /* UI need not be visible to send the first page. */ }
+            val cells = BrailleEngine.translate(text.take(400)).cells
+            BluetoothLink.sendDocument(cells) {
+                // Background demo path has no visible UI callback. IncomingBus still updates
+                // the screen when MainActivity is visible.
+            }
         }
     }
 }
