@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="theme-color" content="#f8fafc" />
+  <title>DotCell · Desktop Demonstrator</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <div class="brand">DotCell</div>
+      <div class="subtitle">4-cell tactile display · desktop demonstrator</div>
+    </div>
+    <div class="status-pill"><span></span><b>DEMO READY</b></div>
+  </header>
+
+  <main class="layout">
+    <aside class="rail left-rail">
+      <section class="panel">
+        <div class="eyebrow">DEVICE</div>
+        <h2>Arduino Nano</h2>
+        <p class="muted">Web Serial · 9600 baud<br>USB 또는 OS에 잡힌 Bluetooth SPP 시리얼 포트를 선택합니다.</p>
+        <div id="connectionPill" class="connection-pill offline"><span></span><b>연결되지 않음</b></div>
+        <button id="connectBtn" class="button primary">시리얼 연결</button>
+        <button id="disconnectBtn" class="button ghost" disabled>연결 해제</button>
+        <button id="simBtn" class="button ghost">시뮬레이션 모드</button>
+        <p id="browserHint" class="tiny muted"></p>
+      </section>
+
+      <section class="panel">
+        <div class="eyebrow">DOCUMENT</div>
+        <h2>전체 문서</h2>
+        <div id="docStats" class="accent">0 cells · 1 page</div>
+        <div class="stat-grid">
+          <div><span>전송</span><b id="transferFlow">대기</b></div>
+          <div><span>하드웨어</span><b id="hardwarePage">—</b></div>
+        </div>
+        <div class="progress"><i id="progressBar"></i></div>
+        <p class="tiny muted">IR 손 감지 → 250 ms 유지 → 손 이탈 → 다음 4셀</p>
+        <button id="simulateIrBtn" class="button ghost" disabled>손 이탈 시뮬레이션</button>
+      </section>
+    </aside>
+
+    <section class="stage">
+      <section class="panel output-panel">
+        <div class="section-head">
+          <div>
+            <div class="eyebrow">BRAILLE OUTPUT</div>
+            <h1>정보를 손끝의 네 칸으로</h1>
+          </div>
+          <div id="pageCounter" class="page-counter">PAGE 01 / 01</div>
+        </div>
+
+        <div id="brailleCells" class="braille-grid" aria-label="4셀 점자 미리보기"></div>
+        <div id="unicodePreview" class="unicode-preview">⠀⠀⠀⠀</div>
+
+        <div class="actions three">
+          <button id="prevBtn" class="button ghost">이전</button>
+          <button id="sendBtn" class="button primary">전체 전송</button>
+          <button id="nextBtn" class="button ghost">다음</button>
+        </div>
+        <div id="transportStatus" class="transport-status">텍스트를 점자로 변환한 뒤 전체 문서를 전송하세요.</div>
+      </section>
+
+      <section class="panel">
+        <div class="eyebrow">TEXT INPUT</div>
+        <textarea id="textInput" rows="5" spellcheck="false">안녕하세요 DotCell
+브라우저에서 전체 문서를 전송합니다.</textarea>
+        <div class="actions two">
+          <button id="convertBtn" class="button primary">점자 변환</button>
+          <button id="sampleBtn" class="button ghost">예제 불러오기</button>
+        </div>
+        <p id="translationNotice" class="tiny muted">Android와 동일한 자모 분해 기반 시험용 점역입니다.</p>
+      </section>
+    </section>
+
+    <aside class="rail right-rail">
+      <section class="panel log-panel">
+        <div class="eyebrow">LIVE PROTOCOL</div>
+        <h2>Serial console</h2>
+        <p class="muted">B → D … → E 전송과 Arduino ACK/PAGE 이벤트를 실시간으로 표시합니다.</p>
+        <div id="log" class="terminal" aria-live="polite"></div>
+        <button id="clearLogBtn" class="button ghost">로그 지우기</button>
+      </section>
+      <section class="panel note">
+        <div class="eyebrow">PROTOTYPE</div>
+        <p>이 웹 데모와 Android 앱은 같은 6점 점자 셀 포맷과 문서 전송 프로토콜을 사용합니다. 한국어 점역은 인증된 완전 점역기가 아닙니다.</p>
+      </section>
+    </aside>
+  </main>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
