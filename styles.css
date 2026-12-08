@@ -187,3 +187,88 @@ main,.hero,.app-section{background:#fff}
   .braille-dot{width:12px;height:12px}
   .output-actions{grid-template-columns:1fr 1fr}
 }
+
+/* ipad8: lock DOT-CELL + credits to a vertical stack at every width */
+.identity{
+  display:flex !important;
+  flex-direction:column !important;
+  align-items:flex-start !important;
+  justify-content:flex-start !important;
+}
+.identity .wordmark{
+  flex:0 0 auto;
+}
+.identity p{
+  display:block !important;
+  width:100%;
+  flex:none !important;
+  justify-self:auto !important;
+}
+
+/* Figma mobile prototype states:
+   state 1: Frame 4 at y=144, 320x495, product stage 320x400
+   after 0.8s: Frame 4 at y=48, 320x274, product stage 320x179 */
+@media (max-width:699px){
+  .hero{
+    height:711px;
+    min-height:711px;
+    padding:144px 20px 0;
+    overflow:hidden;
+    transition:
+      height 680ms cubic-bezier(.22,.76,.24,1),
+      min-height 680ms cubic-bezier(.22,.76,.24,1),
+      padding-top 680ms cubic-bezier(.22,.76,.24,1);
+  }
+  .hero-inner{
+    gap:16px;
+  }
+  .product-visual{
+    height:400px;
+    aspect-ratio:auto;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    overflow:hidden;
+    border-radius:18px;
+    background:#0b1015;
+    transition:height 680ms cubic-bezier(.22,.76,.24,1);
+  }
+  .product-visual img{
+    width:100%;
+    height:auto;
+    aspect-ratio:320/179;
+    object-fit:cover;
+    border-radius:0;
+  }
+  .identity{
+    height:79px;
+    padding:0 8px !important;
+    gap:0;
+  }
+  .wordmark{
+    width:min(242px,100%) !important;
+    margin:0 0 8px !important;
+  }
+  .identity p{
+    width:min(238px,100%) !important;
+    font-size:8.5px;
+    line-height:1.28;
+    margin:0;
+  }
+  .app-section{
+    padding-top:48px;
+  }
+
+  html.figma-settled .hero{
+    height:322px;
+    min-height:322px;
+    padding-top:48px;
+  }
+  html.figma-settled .product-visual{
+    height:179px;
+  }
+}
+
+@media (prefers-reduced-motion:reduce){
+  .hero,.product-visual{transition:none !important}
+}
