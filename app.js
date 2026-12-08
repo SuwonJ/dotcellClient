@@ -259,6 +259,22 @@ class SerialTransport {
     throw lastError || new Error("전송 실패");
   }
 
+  async sendFrame(cells) {
+    const id = seq = (seq + 1) % 10000;
+    const bits = cells
+      .flatMap((cell) => Array.from({length:6}, (_,bit) => (cell & (1 << bit)) ? "1" : "0"))
+      .join("");
+    const response = await this.wait((line) => {
+      const parts = line.split(",");
+      return (parts[0] === "ACK" && parts[1] === String(id)) ||
+             (parts[0] === "ERR" && (parts[1] === String(id) || parts[1] === "-"));
+    });
+    await this.writer.write(new TextEncoder().encode(`F,${id},${bits}\n`));
+    const line = await response;
+    if (line.startsWith("ERR")) throw new Error(line);
+    return line;
+  }
+
   async send(cells) {
     const id = seq = (seq + 1) % 10000;
 
@@ -319,6 +335,38 @@ async function connect() {
   setDeviceUI();
 }
 
+async function resetNow() {
+  const reset = [0,0,0,0];
+  const button = $("resetBtn");
+  const originalLabel = button.textContent;
+  button.disabled = true;
+  button.textContent = "초기화 중";
+
+  try {
+    if (serial) {
+      await serial.sendFrame(reset);
+    } else if (!demoConnected) {
+      showDialog("연결 필요", "먼저 디바이스를 연결하세요.");
+      return;
+    } else {
+      await new Promise((resolve) => setTimeout(resolve, 180));
+    }
+
+    translated = { cells: [], pages: [[0,0,0,0]], unsupported: 0 };
+    page = 0;
+    $("textInput").value = "";
+    renderState();
+
+    button.textContent = "완료";
+    setTimeout(() => { button.textContent = originalLabel; }, 700);
+  } catch (error) {
+    button.textContent = originalLabel;
+    showDialog("초기화 실패", error.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
 async function send() {
   if (translated.cells.length > MAX_DOCUMENT_CELLS) {
     showDialog("전송 불가", `최대 ${MAX_DOCUMENT_CELLS}셀까지 전송할 수 있습니다.`);
@@ -374,6 +422,7 @@ $("nextBtn").onclick = () => {
   }
 };
 $("sendBtn").onclick = send;
+$("resetBtn").onclick = resetNow;
 
 convert();
 refreshPorts();
