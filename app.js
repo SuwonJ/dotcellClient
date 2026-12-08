@@ -264,13 +264,13 @@ class SerialTransport {
     const bits = cells
       .flatMap((cell) => Array.from({length:6}, (_,bit) => (cell & (1 << bit)) ? "1" : "0"))
       .join("");
-    const response = await this.wait((line) => {
+    const responsePromise = this.wait((line) => {
       const parts = line.split(",");
       return (parts[0] === "ACK" && parts[1] === String(id)) ||
              (parts[0] === "ERR" && (parts[1] === String(id) || parts[1] === "-"));
     });
     await this.writer.write(new TextEncoder().encode(`F,${id},${bits}\n`));
-    const line = await response;
+    const line = await responsePromise;
     if (line.startsWith("ERR")) throw new Error(line);
     return line;
   }
