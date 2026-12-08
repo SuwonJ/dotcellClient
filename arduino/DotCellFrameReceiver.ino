@@ -27,9 +27,15 @@ Adafruit_PWMServoDriver pwm(0x40);
 LiquidCrystal_I2C lcd(0x3F, 16, 2);
 SoftwareSerial BT(A2, A3);  // Arduino RX=A2 (module TX), TX=A3 (module RX)
 
-const uint8_t BUZZER_PIN = 5;
-const uint8_t IR_SENSOR_PIN = 4;       // FC-51 OUT -> D4 by default; change if wired elsewhere.
-bool irActiveLow = true;                // Runtime polarity; FC-51 is usually active-low.
+const uint8_t BUZZER_PIN = 8;
+const uint8_t IR_SENSOR_PIN = A1;      // Sharp GP2Y0A21YK0F Vo -> A1.
+const uint16_t IR_DETECT_MIN_ADC = 355;
+const uint16_t IR_DETECT_MAX_ADC = 450;
+const uint16_t IR_RELEASE_MIN_ADC = 330;
+const uint16_t IR_RELEASE_MAX_ADC = 500;
+const uint16_t IR_SAMPLE_MS = 100;
+const uint8_t IR_REQUIRED_SAMPLES = 3;
+const uint16_t IR_BASELINE_MS = 1000;
 const uint16_t IR_DEBOUNCE_MS = 60;
 const uint16_t IR_ARM_MS = 250;        // Hand must remain detected this long before removal advances.
 
@@ -52,17 +58,22 @@ uint16_t transferExpected = 0;
 uint16_t transferReceived = 0;
 uint16_t lastCommittedId = 0xFFFF;
 
-// IR gesture state.
-bool irRawHand = false;
+// IR calibration and gesture state.
+enum IrBaselineResult : uint8_t { IR_IDLE, IR_SAMPLING, IR_OK, IR_UNSTABLE, IR_BLOCKED };
+IrBaselineResult irBaselineResult = IR_IDLE;
+bool irCalibrationMode = false;
+bool irHandInRange = false;
+uint8_t irConsecutiveSamples = 0;
+uint16_t irAdc = 0;
+uint32_t irLastSampleAt = 0;
+uint32_t irEdges = 0;
+uint32_t irBaselineStartEdges = 0;
+uint32_t irBaselineStartedAt = 0;
+bool irWaitingForClear = true;
 bool irStableHand = false;
 uint32_t irRawChangedAt = 0;
 uint32_t handPresentSince = 0;
 bool pageAdvanceArmed = false;
-
-// IR calibration / diagnostics.
-bool irCalibrationMode = false;
-uint32_t irLastTelemetryAt = 0;
-const uint16_t IR_TELEMETRY_MS = 100;
 
 // Copied from the previous sketch's command end positions:
 // '00' => turn_q3 => 560; '01' => turn_q1 => 247;
@@ -101,13 +112,46 @@ void lcdStatus(const char* upper, const char* lower) {
   lcd.print(lower);
 }
 
+void sampleIrLevel(uint32_t now) {
+  if ((uint32_t)(now - irLastSampleAt) < IR_SAMPLE_MS) return;
+  irLastSampleAt = now;
+  irAdc = analogRead(IR_SENSOR_PIN);
+  const bool shouldChange = irHandInRange
+      ? (irAdc < IR_RELEASE_MIN_ADC || irAdc > IR_RELEASE_MAX_ADC)
+      : (irAdc >= IR_DETECT_MIN_ADC && irAdc <= IR_DETECT_MAX_ADC);
+
+  if (!shouldChange) {
+    irConsecutiveSamples = 0;
+    return;
+  }
+  if (++irConsecutiveSamples == IR_REQUIRED_SAMPLES) {
+    irHandInRange = !irHandInRange;
+    irConsecutiveSamples = 0;
+    irRawChangedAt = now;
+    ++irEdges;
+  }
+}
+
+void waitForServos() {
+  const uint32_t startedAt = millis();
+  uint32_t now;
+  while ((uint32_t)((now = millis()) - startedAt) < SETTLING_MS) {
+    sampleIrLevel(now);
+    delay(1);
+  }
+}
+
 void sweepPWM(uint8_t channel, uint16_t from, uint16_t to) {
   if (from < to) {
-    for (int16_t p = from; p < to; p += PWM_STEP)
+    for (int16_t p = from; p < to; p += PWM_STEP) {
       pwm.setPWM(channel, 0, (uint16_t)p);
+      sampleIrLevel(millis());
+    }
   } else if (from > to) {
-    for (int16_t p = from; p > to; p -= PWM_STEP)
+    for (int16_t p = from; p > to; p -= PWM_STEP) {
       pwm.setPWM(channel, 0, (uint16_t)p);
+      sampleIrLevel(millis());
+    }
   }
   pwm.setPWM(channel, 0, to);
 }
@@ -135,7 +179,7 @@ uint8_t applyCells(const uint8_t cells[4]) {
       if (moveMotor(motor, pair)) ++changed;
     }
   }
-  if (changed) delay(SETTLING_MS);
+  if (changed) waitForServos();
   return changed;
 }
 
@@ -161,24 +205,8 @@ uint8_t showPage(uint16_t page) {
   return changed;
 }
 
-void broadcastPageEvent(uint16_t page, uint16_t total, uint8_t changed) {
-  Serial.print(F("PAGE,"));
-  Serial.print(page + 1);
-  Serial.print(',');
-  Serial.print(total);
-  Serial.print(',');
-  Serial.println(changed);
-
-  BT.print(F("PAGE,"));
-  BT.print(page + 1);
-  BT.print(',');
-  BT.print(total);
-  BT.print(',');
-  BT.println(changed);
-}
-
 void advanceDocumentPage() {
-  if (!documentReady) return;
+  if (irCalibrationMode || !documentReady) return;
   if (currentPage + 1 >= pageCount()) {
     tone(BUZZER_PIN, 620, 150);
     char top[17];
@@ -188,110 +216,127 @@ void advanceDocumentPage() {
   }
 
   ++currentPage;
-  const uint8_t changed = showPage(currentPage);
-  broadcastPageEvent(currentPage, pageCount(), changed);
+  showPage(currentPage);
   tone(BUZZER_PIN, 1050, 65);
-}
-
-bool handDetectedRaw() {
-  const bool level = digitalRead(IR_SENSOR_PIN) == HIGH;
-  return irActiveLow ? !level : level;
-}
-
-void printIrStatus(Stream& out) {
-  const bool pinHigh = digitalRead(IR_SENSOR_PIN) == HIGH;
-  const uint32_t now = millis();
-  const uint32_t held = (irStableHand && handPresentSince != 0)
-      ? (uint32_t)(now - handPresentSince)
-      : 0;
-
-  out.print(F("IR,RAW="));
-  out.print(pinHigh ? 1 : 0);
-  out.print(F(",POL="));
-  out.print(irActiveLow ? F("LOW") : F("HIGH"));
-  out.print(F(",HAND="));
-  out.print(handDetectedRaw() ? 1 : 0);
-  out.print(F(",STABLE="));
-  out.print(irStableHand ? 1 : 0);
-  out.print(F(",ARMED="));
-  out.print(pageAdvanceArmed ? 1 : 0);
-  out.print(F(",HELD_MS="));
-  out.println(held);
-}
-
-void setIrPolarityFromClearBaseline(Stream& reply) {
-  // Caller must ensure there is no hand/object in front of the sensor.
-  // Sample for 500 ms so an unstable threshold does not silently become "calibration".
-  uint8_t highCount = 0;
-  uint8_t lowCount = 0;
-  const uint8_t samples = 50;
-
-  for (uint8_t i = 0; i < samples; ++i) {
-    if (digitalRead(IR_SENSOR_PIN) == HIGH) ++highCount;
-    else ++lowCount;
-    delay(10);
-  }
-
-  const uint8_t minority = highCount < lowCount ? highCount : lowCount;
-  if (minority > samples / 5) {
-    reply.print(F("ERR,IR,UNSTABLE,H="));
-    reply.print(highCount);
-    reply.print(F(",L="));
-    reply.println(lowCount);
-    return;
-  }
-
-  // Clear HIGH means object detection should be LOW (active-low), and vice versa.
-  irActiveLow = highCount > lowCount;
-  resetIrGesture();
-
-  reply.print(F("IRPOL,"));
-  reply.print(irActiveLow ? F("LOW") : F("HIGH"));
-  reply.print(F(",H="));
-  reply.print(highCount);
-  reply.print(F(",L="));
-  reply.println(lowCount);
 }
 
 void resetIrGesture() {
   const uint32_t now = millis();
-  irRawHand = handDetectedRaw();
-  irStableHand = irRawHand;
+  sampleIrLevel(now);
+  irStableHand = irHandInRange;
   irRawChangedAt = now;
-  handPresentSince = irStableHand ? now : 0;
+  irWaitingForClear = true;
+  irConsecutiveSamples = 0;
+  handPresentSince = now;
   pageAdvanceArmed = false;
+}
+
+uint32_t irHeldMs(uint32_t now) {
+  return irStableHand && !irWaitingForClear ? now - handPresentSince : 0;
 }
 
 void updateIrGesture() {
   const uint32_t now = millis();
-  const bool raw = handDetectedRaw();
+  sampleIrLevel(now);
 
-  if (irCalibrationMode && (uint32_t)(now - irLastTelemetryAt) >= IR_TELEMETRY_MS) {
-    irLastTelemetryAt = now;
-    printIrStatus(Serial);
-    printIrStatus(BT);
-  }
-
-  if (raw != irRawHand) {
-    irRawHand = raw;
-    irRawChangedAt = now;
-  }
-
-  if (irStableHand != irRawHand && (uint32_t)(now - irRawChangedAt) >= IR_DEBOUNCE_MS) {
-    irStableHand = irRawHand;
-    if (irStableHand) {
-      handPresentSince = now;
-      pageAdvanceArmed = false;
-    } else {
-      if (!irCalibrationMode && pageAdvanceArmed) advanceDocumentPage();
-      handPresentSince = 0;
-      pageAdvanceArmed = false;
+  if (irBaselineResult == IR_SAMPLING) {
+    if (irEdges != irBaselineStartEdges) {
+      irBaselineResult = IR_UNSTABLE;
+    } else if ((uint32_t)(now - irBaselineStartedAt) >= IR_BASELINE_MS) {
+      irBaselineResult = irHandInRange ? IR_BLOCKED : IR_OK;
+      resetIrGesture();
+      return;
     }
   }
 
-  if (!irCalibrationMode && documentReady && irStableHand && !pageAdvanceArmed &&
-      (uint32_t)(now - handPresentSince) >= IR_ARM_MS) {
+  const bool rawHand = irHandInRange;
+  const bool rawSettled = (uint32_t)(now - irRawChangedAt) >= IR_DEBOUNCE_MS;
+  if (irWaitingForClear) {
+    if (rawSettled) {
+      irStableHand = rawHand;
+      irWaitingForClear = rawHand;
+    }
+    return;
+  }
+
+  if (irStableHand != rawHand && rawSettled) {
+    irStableHand = rawHand;
+    if (irStableHand) {
+      handPresentSince = now;
+    } else {
+      const bool shouldAdvance = pageAdvanceArmed && !irCalibrationMode;
+      pageAdvanceArmed = false;
+      if (shouldAdvance) advanceDocumentPage();
+      return;
+    }
+  }
+
+  // Releasing before the hold threshold cannot arm during release debounce.
+  if ((documentReady || irCalibrationMode) && rawHand && irHeldMs(now) >= IR_ARM_MS) {
     pageAdvanceArmed = true;
+  }
+}
+
+void replyIrStatus(Stream& reply) {
+  const uint32_t now = millis();
+  sampleIrLevel(now);
+  const uint32_t heldMs = irHeldMs(now);
+  reply.print(F("IR,STATUS,raw="));
+  reply.print(irHandInRange);
+  reply.print(F(",adc="));
+  reply.print(irAdc);
+  reply.print(F(",hand="));
+  reply.print(irHandInRange);
+  reply.print(F(",stable="));
+  reply.print(irStableHand);
+  reply.print(F(",armed="));
+  reply.print(pageAdvanceArmed);
+  reply.print(F(",held_ms="));
+  reply.print(heldMs);
+  reply.print(F(",wait_clear="));
+  reply.print(irWaitingForClear);
+  reply.print(F(",cal="));
+  reply.print(irCalibrationMode);
+  reply.print(F(",active=HIGH"));
+  reply.print(F(",edges="));
+  reply.print(irEdges);
+  reply.print(F(",baseline="));
+  switch (irBaselineResult) {
+    case IR_IDLE: reply.println(F("IDLE")); break;
+    case IR_SAMPLING: reply.println(F("SAMPLING")); break;
+    case IR_OK: reply.println(F("OK")); break;
+    case IR_UNSTABLE: reply.println(F("UNSTABLE")); break;
+    case IR_BLOCKED: reply.println(F("BLOCKED")); break;
+  }
+}
+
+void handleIrCommand(const char* line, Stream& reply) {
+  if (strcmp_P(line, PSTR("IR,STATUS")) == 0) {
+    replyIrStatus(reply);
+  } else if (strcmp_P(line, PSTR("IR,CAL,ON")) == 0) {
+    irCalibrationMode = true;
+    irBaselineResult = IR_IDLE;
+    resetIrGesture();
+    reply.println(F("IR,OK,ON"));
+  } else if (strcmp_P(line, PSTR("IR,CAL,OFF")) == 0) {
+    irCalibrationMode = false;
+    if (irBaselineResult == IR_SAMPLING) irBaselineResult = IR_IDLE;
+    resetIrGesture();
+    reply.println(F("IR,OK,OFF"));
+  } else if (strcmp_P(line, PSTR("IR,CAL,BASELINE")) == 0) {
+    if (!irCalibrationMode) {
+      reply.println(F("IR,ERR,MODE"));
+    } else if (irBaselineResult == IR_SAMPLING) {
+      reply.println(F("IR,ERR,BUSY"));
+    } else {
+      irBaselineStartedAt = millis();
+      sampleIrLevel(irBaselineStartedAt);
+      irBaselineStartEdges = irEdges;
+      irBaselineResult = IR_SAMPLING;
+      reply.println(F("IR,OK,SAMPLING"));
+    }
+  } else {
+    reply.println(F("IR,ERR,COMMAND"));
   }
 }
 
@@ -466,10 +511,9 @@ void handleEnd(char* line, Stream& reply) {
   documentReady = true;
   transferActive = false;
   lastCommittedId = id;
+  showPage(0);
   resetIrGesture();
-  const uint8_t changed = showPage(0);
   replyDocAck(reply, id, 'E', pageCount());
-  broadcastPageEvent(0, pageCount(), changed);
   tone(BUZZER_PIN, 1050, 65);
 }
 
@@ -477,7 +521,7 @@ void handleLegacyCommand(const char* line, Stream& reply) {
   const uint8_t pair = (line[0] == '1' ? 2 : 0) | (line[1] == '1' ? 1 : 0);
   for (uint8_t motor = 0; motor < CHANNEL_COUNT; ++motor)
     moveMotor(motor, pair, true);
-  delay(SETTLING_MS);
+  waitForServos();
   lcdStatus("Legacy all 12", line);
   reply.print(F("OK,"));
   reply.println(line);
@@ -540,60 +584,14 @@ void handleLine(char* line, Stream& reply) {
     return;
   }
 
-  // IR calibration commands:
-  //   IRSTAT         one-shot raw/decoded gesture state
-  //   IRCAL,START    stream state every 100 ms; page advance is disabled
-  //   IRCAL,STOP     stop streaming and re-arm gesture state
-  //   IRCAL,BASE     with NO hand present, infer active-low/high from clear level
-  //   IRPOL,LOW      force active-low
-  //   IRPOL,HIGH     force active-high
-  if (strcmp(line, "IRSTAT") == 0) {
-    printIrStatus(reply);
-    return;
-  }
-
-  if (strcmp(line, "IRCAL,START") == 0) {
-    irCalibrationMode = true;
-    irLastTelemetryAt = 0;
-    resetIrGesture();
-    lcdStatus("IR calibration", "Adjust sensor");
-    reply.println(F("OK,IRCAL,START"));
-    return;
-  }
-
-  if (strcmp(line, "IRCAL,STOP") == 0) {
-    irCalibrationMode = false;
-    resetIrGesture();
-    lcdStatus("DotCell 4 cells", documentReady ? "IR ready" : "Waiting doc");
-    reply.println(F("OK,IRCAL,STOP"));
-    return;
-  }
-
-  if (strcmp(line, "IRCAL,BASE") == 0) {
-    setIrPolarityFromClearBaseline(reply);
-    return;
-  }
-
-  if (strcmp(line, "IRPOL,LOW") == 0) {
-    irActiveLow = true;
-    resetIrGesture();
-    reply.println(F("OK,IRPOL,LOW"));
-    return;
-  }
-
-  if (strcmp(line, "IRPOL,HIGH") == 0) {
-    irActiveLow = false;
-    resetIrGesture();
-    reply.println(F("OK,IRPOL,HIGH"));
-    return;
-  }
-
   if (strlen(line) == 2 &&
       (line[0] == '0' || line[0] == '1') &&
       (line[1] == '0' || line[1] == '1')) {
     handleLegacyCommand(line, reply);
     return;
   }
+
+  if (strncmp_P(line, PSTR("IR,"), 3) == 0) { handleIrCommand(line, reply); return; }
 
   if (line[0] == 'B' && line[1] == ',') { handleBegin(line, reply); return; }
   if (line[0] == 'D' && line[1] == ',') { handleData(line, reply); return; }
@@ -637,6 +635,7 @@ void setup() {
   for (uint8_t i = 0; i < CHANNEL_COUNT; ++i) commandedPair[i] = -1;
   fromUsb.length = 0;
   fromBt.length = 0;
+  irLastSampleAt = millis() - IR_SAMPLE_MS;
   resetIrGesture();
 
   lcdStatus("DotCell 4 cells", "Starting...");
