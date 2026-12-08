@@ -26,60 +26,61 @@ function translate(input){
   if(!pages.length)pages.push([0,0,0,0]);return{cells:out,pages,korean,unsupported}
 }
 function unicode(cells){return cells.map(v=>String.fromCodePoint(0x2800+v)).join("")}
-let translated,seq=0,serial=null,demoConnected=false;
+let translated,page=0,seq=0,serial=null,demoConnected=false;
 
 function dialog(title,text){$("dialogTitle").textContent=title;$("dialogText").textContent=text;$("messageDialog").showModal()}
 function setDeviceUI(){
   const demo=!hasSerial;
   $("deviceBadge").textContent=serial?"LIVE":demoConnected?"READY":isIPad?"iPAD":"SERIAL";
-  if(serial){$("deviceStatus").textContent="연결됨 · DotCell 출력 가능";$("connectBtn").textContent="연결 해제"}
-  else if(demoConnected){$("deviceStatus").textContent="iPad 시연 연결됨 · 전체 기능 사용 가능";$("connectBtn").textContent="시연 종료"}
-  else{$("deviceStatus").textContent=demo?"iPad에서 입력과 전송 기능을 사용할 수 있습니다.":"연결되지 않음";$("connectBtn").textContent=demo?"시연 시작":"연결"}
+  if(serial){$("connectBtn").textContent="연결 해제"}
+  else if(demoConnected){$("connectBtn").textContent="시연 종료"}
+  else{$("connectBtn").textContent=demo?"시연 시작":"연결"}
 }
 function render(){
-  $("pageCount").textContent=translated.pages.length ? `${translated.pages.length}p` : "—";
-  $("cellCount").textContent=`${translated.cells.length}셀`;
-  $("pageSummary").textContent=`${translated.pages.length}페이지`;
+  const cells=translated.pages[page]||[0,0,0,0];
+  $("brailleState").replaceChildren(...cells.map(cell=>{
+    const e=document.createElement("div");e.className="braille-cell";
+    for(const bit of [0,3,1,4,2,5]){
+      const d=document.createElement("i");
+      d.className="braille-dot"+((cell&(1<<bit))?" on":"");
+      e.append(d);
+    }
+    return e;
+  }));
+  $("pageCount").textContent=`${page+1} / ${translated.pages.length}`;
+  $("prevBtn").disabled=page===0;
+  $("nextBtn").disabled=page>=translated.pages.length-1;
 }
 function convert(){
-  translated=translate($("textInput").value);render();
+  translated=translate($("textInput").value);page=0;render();
   let note="한글은 자모 분해 기반 시험용 점역입니다. 약자·문맥 규칙은 미적용입니다.";
   if(translated.unsupported)note+=` 미지원 문자 ${translated.unsupported}개는 ⠿로 표시됩니다.`;
   if(translated.cells.length>MAX_DOCUMENT_CELLS)note+=` 전송 한도 ${MAX_DOCUMENT_CELLS}셀을 초과했습니다.`;
-  $("translationNote").textContent=note;$("outputNote").textContent=`${translated.cells.length}셀 · 전체 전송 대기`;
+  
 }
 function portLabel(port){const i=port.getInfo?.()||{};return(i.usbVendorId||i.usbProductId)?`USB ${i.usbVendorId?.toString(16).toUpperCase()||"----"}:${i.usbProductId?.toString(16).toUpperCase()||"----"}`:"Arduino / Bluetooth Serial"}
 class SerialTransport{
   constructor(){this.port=null;this.reader=null;this.writer=null;this.buffer="";this.waiters=[];this.closed=false}
   async connect(){this.port=await navigator.serial.requestPort();await this.port.open({baudRate:9600});this.writer=this.port.writable.getWriter();this.readLoop();return portLabel(this.port)}
-  async readLoop(){const dec=new TextDecoder();this.reader=this.port.readable.getReader();try{while(!this.closed){const {value,done}=await this.reader.read();if(done)break;this.buffer+=dec.decode(value,{stream:true});let i;while((i=this.buffer.indexOf("\n"))>=0){const line=this.buffer.slice(0,i).replace(/\r/g,"").trim();this.buffer=this.buffer.slice(i+1);if(line)this.dispatch(line)}}}catch(e){if(!this.closed)$("deviceHint").textContent=e.message}}
-  dispatch(line){if(line.startsWith("PAGE,")){const p=line.split(",");$("outputNote").textContent=`하드웨어 페이지 ${p[1]} / ${p[2]} · IR 다음 입력 대기`}for(const w of [...this.waiters])if(w.test(line)){clearTimeout(w.timer);this.waiters.splice(this.waiters.indexOf(w),1);w.resolve(line);break}}
+  async readLoop(){const dec=new TextDecoder();this.reader=this.port.readable.getReader();try{while(!this.closed){const {value,done}=await this.reader.read();if(done)break;this.buffer+=dec.decode(value,{stream:true});let i;while((i=this.buffer.indexOf("\n"))>=0){const line=this.buffer.slice(0,i).replace(/\r/g,"").trim();this.buffer=this.buffer.slice(i+1);if(line)this.dispatch(line)}}}catch(e){if(!this.closed)this.waiters.splice(this.waiters.indexOf(w),1);w.resolve(line);break}}
   wait(test,ms=2400){return new Promise((resolve,reject)=>{const w={test,resolve,reject,timer:setTimeout(()=>{const i=this.waiters.indexOf(w);if(i>=0)this.waiters.splice(i,1);reject(new Error("Arduino 응답 시간 초과"))},ms)};this.waiters.push(w)})}
   async exchange(cmd,id,stage){let last;for(let n=0;n<2;n++){try{const wait=this.wait(line=>{const p=line.split(",");return(p[0]==="ACK"&&p[1]===String(id)&&p[2]===stage)||(p[0]==="ERR"&&(p[1]===String(id)||p[1]==="-"))});await this.writer.write(new TextEncoder().encode(cmd+"\n"));const line=await wait;if(line.startsWith("ERR"))throw new Error(line);return line}catch(e){last=e}}throw last}
   async send(cells){const id=seq=(seq+1)%10000;await this.exchange(`B,${id},${cells.length}`,id,"B");for(let off=0;off<cells.length;off+=CHUNK_CELLS){const chunk=cells.slice(off,off+CHUNK_CELLS);const hex=chunk.map(v=>v.toString(16).padStart(2,"0").toUpperCase()).join("");await this.exchange(`D,${id},${off},${hex}`,id,"D")}return this.exchange(`E,${id}`,id,"E")}
   async close(){this.closed=true;try{await this.reader?.cancel()}catch{}try{this.reader?.releaseLock()}catch{}try{this.writer?.releaseLock()}catch{}try{await this.port?.close()}catch{}}
 }
 async function refreshPorts(){
-  if(!hasSerial){$("portName").textContent="DotCell";$("deviceHint").textContent="iPad에서는 시뮬레이션으로 동작합니다.";return}
-  const ports=await navigator.serial.getPorts();$("portName").textContent=ports.length?portLabel(ports[0]):"Arduino / Bluetooth Serial";$("deviceHint").textContent=ports.length?`허용된 포트 ${ports.length}개`:"연결 버튼에서 포트를 선택합니다.";
+  if(!hasSerial){$("portName").textContent="DotCell";return}
+  const ports=await navigator.serial.getPorts();$("portName").textContent=ports.length?portLabel(ports[0]):"Arduino / Bluetooth Serial";
 }
 async function connect(){
-  if(!hasSerial){demoConnected=!demoConnected;setDeviceUI();$("deviceHint").textContent=demoConnected?"시연 연결 완료 · 하드웨어 없이 전송/IR 흐름을 재현합니다.":"iPad에서는 시뮬레이션으로 동작합니다.";return}
+  if(!hasSerial){demoConnected=!demoConnected;setDeviceUI();return}
   if(serial){await serial.close();serial=null;setDeviceUI();return}
-  try{serial=new SerialTransport();$("portName").textContent=await serial.connect();$("deviceHint").textContent="9600 baud";setDeviceUI()}catch(e){serial=null;$("deviceHint").textContent=e.message}
-}
-async function send(){
-  if(translated.cells.length>MAX_DOCUMENT_CELLS){$("outputNote").textContent=`문서가 ${translated.cells.length}셀입니다 · 최대 ${MAX_DOCUMENT_CELLS}셀`;return}
-  if(!serial&&!demoConnected){$("outputNote").textContent="먼저 01 디바이스에서 시연을 시작하세요.";return}
-  $("sendBtn").disabled=true;$("outputNote").textContent="전체 문서를 전송하는 중…";
+  try{serial=new SerialTransport();$("portName").textContent=await serial.connect();setDeviceUI()}catch(e){serial=null;
   try{
-    if(serial){const ack=await serial.send(translated.cells);$("outputNote").textContent=`전송 완료 · ${ack.split(",")[3]||translated.pages.length}페이지 · IR 자동 넘김 대기`}
-    else{await new Promise(r=>setTimeout(r,420));$("outputNote").textContent=`전송 준비 완료 · ${translated.pages.length}페이지`}
-    render()
-  }catch(e){$("outputNote").textContent="전송 실패 · "+e.message}finally{$("sendBtn").disabled=false}
-}
-$("refreshBtn").onclick=refreshPorts;$("portField").onclick=refreshPorts;$("connectBtn").onclick=connect;
+    if(serial){const ack=await serial.send(translated.cells);$("portField").onclick=refreshPorts;$("connectBtn").onclick=connect;
 $("convertBtn").onclick=convert;$("sampleBtn").onclick=()=>{$("textInput").value="DotCell은 네 칸의 점자를 손끝으로 전달합니다.\nHello 2026!";convert()};
+$("prevBtn").onclick=()=>{if(page>0){page--;render()}};
+$("nextBtn").onclick=()=>{if(page<translated.pages.length-1){page++;render()}};
 $("sendBtn").onclick=send;
 translated=translate($("textInput").value);convert();refreshPorts();setDeviceUI();
-if(isIPad){$("deviceStatus").textContent="iPad에서 입력과 전송 기능을 사용할 수 있습니다.";$("deviceBadge").textContent="iPAD"}
+if(isIPad){$("deviceBadge").textContent="iPAD"}

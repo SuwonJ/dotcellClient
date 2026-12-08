@@ -105,27 +105,43 @@ button{-webkit-tap-highlight-color:transparent}
   .demo{padding:28px 16px 48px;min-height:auto}.demo-heading,.app-grid{width:100%}.demo-heading{display:block}.demo-heading strong{display:block;margin-top:5px}
   .app-grid{grid-template-columns:1fr}.card{height:auto;min-height:320px}
 }
-/* Simplified iPad presentation: no preview/simulation controls */
-.output-summary{
-  height:112px;margin-top:16px;border:1px solid var(--line);border-radius:18px;
-  display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;
-  align-content:center;column-gap:14px;padding:18px 20px;background:#fafafa;
+
+/* iPad output state: only the actual 4-cell state and controls */
+.output-card .braille-preview{
+  height:136px;
+  margin-top:18px;
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:9px;
 }
-.output-summary>span{grid-row:1/3;color:var(--soft);font-size:12px;align-self:center}
-.output-summary>strong{font-size:26px;line-height:1.1;letter-spacing:-.03em}
-.output-summary>small{font-size:13px;color:var(--muted);margin-top:4px}
-.send-wide{width:100%;margin-top:12px}
+.output-card .braille-cell{
+  height:136px;
+  border-radius:16px;
+  background:var(--cell);
+  display:grid;
+  grid-template-columns:repeat(2,18px);
+  grid-template-rows:repeat(3,18px);
+  gap:14px 23px;
+  place-content:center;
+}
+.output-card .braille-dot{
+  width:18px;height:18px;border-radius:50%;background:#d9d9dd;
+}
+.output-card .braille-dot.on{background:#000}
+.output-card .output-actions{margin-top:14px;grid-template-columns:1fr 1.25fr 1fr}
+.device-card .field{justify-content:center}
+.device-card .field strong{font-size:16px}
+.card{height:286px}
 @media (min-width:700px) and (max-width:1180px){
-  .app-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
-  .output-card{grid-column:1/-1;height:250px}
-  .output-card .output-summary{height:92px}
+  .app-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .output-card{grid-column:1/-1;height:300px}
+  .output-card .braille-preview{height:148px}
+  .output-card .braille-cell{height:148px;grid-template-columns:repeat(2,20px);grid-template-rows:repeat(3,20px);gap:15px 25px}
+  .output-card .braille-dot{width:20px;height:20px}
 }
 @media (min-width:900px) and (max-width:1180px) and (orientation:landscape){
-  .app-grid{grid-template-columns:repeat(3,minmax(0,1fr));}
-  .output-card{grid-column:auto;height:302px}
-  .output-card .output-summary{height:112px}
-}
-@media(max-width:699px){
-  .app-grid{grid-template-columns:1fr}
-  .output-card{grid-column:auto}
+  .app-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .output-card{grid-column:auto;height:286px}
+  .output-card .braille-preview{height:126px}
+  .output-card .braille-cell{height:126px}
 }
