@@ -26,7 +26,7 @@ function translate(input){
   if(!pages.length)pages.push([0,0,0,0]);return{cells:out,pages,korean,unsupported}
 }
 function unicode(cells){return cells.map(v=>String.fromCodePoint(0x2800+v)).join("")}
-let translated,seq=0,serial=null,demoConnected=false,handAt=0;
+let translated,seq=0,serial=null,demoConnected=false;
 
 function dialog(title,text){$("dialogTitle").textContent=title;$("dialogText").textContent=text;$("messageDialog").showModal()}
 function setDeviceUI(){
@@ -78,8 +78,6 @@ async function send(){
     render()
   }catch(e){$("outputNote").textContent="전송 실패 · "+e.message}finally{$("sendBtn").disabled=false}
 }
-function handDetected(){if(!demoConnected){$("controlNote").textContent="먼저 01 디바이스에서 시연을 시작하세요.";return}handAt=performance.now();$("controlStatus").textContent="손 감지됨 · 유지 중";$("controlNote").textContent="250 ms 이상 유지한 뒤 손 이탈을 누르세요."}
-function handLeave(){if(!demoConnected){$("controlNote").textContent="먼저 01 디바이스에서 시연을 시작하세요.";return}if(!handAt){$("controlNote").textContent="먼저 손 감지를 눌러주세요.";return}const held=performance.now()-handAt;handAt=0;if(held<250){$("controlNote").textContent=`감지 시간이 ${Math.round(held)} ms입니다 · 250 ms 이상 필요합니다.`;return}if(
 $("refreshBtn").onclick=refreshPorts;$("portField").onclick=refreshPorts;$("connectBtn").onclick=connect;
 $("convertBtn").onclick=convert;$("sampleBtn").onclick=()=>{$("textInput").value="DotCell은 네 칸의 점자를 손끝으로 전달합니다.\nHello 2026!";convert()};
 $("sendBtn").onclick=send;
