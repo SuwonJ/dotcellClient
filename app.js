@@ -126,7 +126,7 @@ function setDeviceUI() {
     $("connectBtn").textContent = "연결 해제";
     $("connectBtn").disabled = false;
   } else {
-    $("deviceBadge").textContent = hasSerial ? "SERIAL" : "WEB";
+    $("deviceBadge").textContent = "DISCONNECTED";
     $("connectBtn").textContent = hasSerial ? "연결" : "연결 불가";
     $("connectBtn").disabled = !hasSerial;
   }
