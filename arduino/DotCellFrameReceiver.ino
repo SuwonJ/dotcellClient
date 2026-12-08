@@ -29,7 +29,7 @@ SoftwareSerial BT(A2, A3);  // Arduino RX=A2 (module TX), TX=A3 (module RX)
 
 const uint8_t BUZZER_PIN = 5;
 const uint8_t IR_SENSOR_PIN = 4;       // FC-51 OUT -> D4 by default; change if wired elsewhere.
-const bool IR_ACTIVE_LOW = true;       // FC-51 modules usually pull OUT low when an object is detected.
+bool irActiveLow = true;                // Runtime polarity; FC-51 is usually active-low.
 const uint16_t IR_DEBOUNCE_MS = 60;
 const uint16_t IR_ARM_MS = 250;        // Hand must remain detected this long before removal advances.
 
@@ -58,6 +58,11 @@ bool irStableHand = false;
 uint32_t irRawChangedAt = 0;
 uint32_t handPresentSince = 0;
 bool pageAdvanceArmed = false;
+
+// IR calibration / diagnostics.
+bool irCalibrationMode = false;
+uint32_t irLastTelemetryAt = 0;
+const uint16_t IR_TELEMETRY_MS = 100;
 
 // Copied from the previous sketch's command end positions:
 // '00' => turn_q3 => 560; '01' => turn_q1 => 247;
@@ -190,7 +195,39 @@ void advanceDocumentPage() {
 
 bool handDetectedRaw() {
   const bool level = digitalRead(IR_SENSOR_PIN) == HIGH;
-  return IR_ACTIVE_LOW ? !level : level;
+  return irActiveLow ? !level : level;
+}
+
+void printIrStatus(Stream& out) {
+  const bool pinHigh = digitalRead(IR_SENSOR_PIN) == HIGH;
+  const uint32_t now = millis();
+  const uint32_t held = (irStableHand && handPresentSince != 0)
+      ? (uint32_t)(now - handPresentSince)
+      : 0;
+
+  out.print(F("IR,RAW="));
+  out.print(pinHigh ? 1 : 0);
+  out.print(F(",POL="));
+  out.print(irActiveLow ? F("LOW") : F("HIGH"));
+  out.print(F(",HAND="));
+  out.print(handDetectedRaw() ? 1 : 0);
+  out.print(F(",STABLE="));
+  out.print(irStableHand ? 1 : 0);
+  out.print(F(",ARMED="));
+  out.print(pageAdvanceArmed ? 1 : 0);
+  out.print(F(",HELD_MS="));
+  out.println(held);
+}
+
+void setIrPolarityFromClearBaseline(Stream& reply) {
+  // Caller must ensure there is no hand/object in front of the sensor.
+  // If the clear level is HIGH, detection is assumed active-low; otherwise active-high.
+  const bool clearHigh = digitalRead(IR_SENSOR_PIN) == HIGH;
+  irActiveLow = clearHigh;
+  resetIrGesture();
+
+  reply.print(F("IRPOL,"));
+  reply.println(irActiveLow ? F("LOW") : F("HIGH"));
 }
 
 void resetIrGesture() {
@@ -206,6 +243,12 @@ void updateIrGesture() {
   const uint32_t now = millis();
   const bool raw = handDetectedRaw();
 
+  if (irCalibrationMode && (uint32_t)(now - irLastTelemetryAt) >= IR_TELEMETRY_MS) {
+    irLastTelemetryAt = now;
+    printIrStatus(Serial);
+    printIrStatus(BT);
+  }
+
   if (raw != irRawHand) {
     irRawHand = raw;
     irRawChangedAt = now;
@@ -217,13 +260,13 @@ void updateIrGesture() {
       handPresentSince = now;
       pageAdvanceArmed = false;
     } else {
-      if (pageAdvanceArmed) advanceDocumentPage();
+      if (!irCalibrationMode && pageAdvanceArmed) advanceDocumentPage();
       handPresentSince = 0;
       pageAdvanceArmed = false;
     }
   }
 
-  if (documentReady && irStableHand && !pageAdvanceArmed &&
+  if (!irCalibrationMode && documentReady && irStableHand && !pageAdvanceArmed &&
       (uint32_t)(now - handPresentSince) >= IR_ARM_MS) {
     pageAdvanceArmed = true;
   }
@@ -471,6 +514,54 @@ void handleFrame(char* line, Stream& reply) {
 void handleLine(char* line, Stream& reply) {
   if (strcmp(line, "PING") == 0) {
     reply.println(F("PONG"));
+    return;
+  }
+
+  // IR calibration commands:
+  //   IRSTAT         one-shot raw/decoded gesture state
+  //   IRCAL,START    stream state every 100 ms; page advance is disabled
+  //   IRCAL,STOP     stop streaming and re-arm gesture state
+  //   IRCAL,BASE     with NO hand present, infer active-low/high from clear level
+  //   IRPOL,LOW      force active-low
+  //   IRPOL,HIGH     force active-high
+  if (strcmp(line, "IRSTAT") == 0) {
+    printIrStatus(reply);
+    return;
+  }
+
+  if (strcmp(line, "IRCAL,START") == 0) {
+    irCalibrationMode = true;
+    irLastTelemetryAt = 0;
+    resetIrGesture();
+    lcdStatus("IR calibration", "Adjust sensor");
+    reply.println(F("OK,IRCAL,START"));
+    return;
+  }
+
+  if (strcmp(line, "IRCAL,STOP") == 0) {
+    irCalibrationMode = false;
+    resetIrGesture();
+    lcdStatus("DotCell 4 cells", documentReady ? "IR ready" : "Waiting doc");
+    reply.println(F("OK,IRCAL,STOP"));
+    return;
+  }
+
+  if (strcmp(line, "IRCAL,BASE") == 0) {
+    setIrPolarityFromClearBaseline(reply);
+    return;
+  }
+
+  if (strcmp(line, "IRPOL,LOW") == 0) {
+    irActiveLow = true;
+    resetIrGesture();
+    reply.println(F("OK,IRPOL,LOW"));
+    return;
+  }
+
+  if (strcmp(line, "IRPOL,HIGH") == 0) {
+    irActiveLow = false;
+    resetIrGesture();
+    reply.println(F("OK,IRPOL,HIGH"));
     return;
   }
 
