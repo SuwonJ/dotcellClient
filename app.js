@@ -364,3 +364,17 @@ $("resetBtn").onclick = resetNow;
 convert();
 refreshPorts();
 setDeviceUI();
+
+
+function startFigmaMobileMotion() {
+  const root = document.documentElement;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    root.classList.add("figma-settled");
+    return;
+  }
+  window.setTimeout(() => {
+    root.classList.add("figma-settled");
+  }, 800);
+}
+
+startFigmaMobileMotion();
