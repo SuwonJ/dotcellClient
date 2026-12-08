@@ -221,13 +221,36 @@ void printIrStatus(Stream& out) {
 
 void setIrPolarityFromClearBaseline(Stream& reply) {
   // Caller must ensure there is no hand/object in front of the sensor.
-  // If the clear level is HIGH, detection is assumed active-low; otherwise active-high.
-  const bool clearHigh = digitalRead(IR_SENSOR_PIN) == HIGH;
-  irActiveLow = clearHigh;
+  // Sample for 500 ms so an unstable threshold does not silently become "calibration".
+  uint8_t highCount = 0;
+  uint8_t lowCount = 0;
+  const uint8_t samples = 50;
+
+  for (uint8_t i = 0; i < samples; ++i) {
+    if (digitalRead(IR_SENSOR_PIN) == HIGH) ++highCount;
+    else ++lowCount;
+    delay(10);
+  }
+
+  const uint8_t minority = highCount < lowCount ? highCount : lowCount;
+  if (minority > samples / 5) {
+    reply.print(F("ERR,IR,UNSTABLE,H="));
+    reply.print(highCount);
+    reply.print(F(",L="));
+    reply.println(lowCount);
+    return;
+  }
+
+  // Clear HIGH means object detection should be LOW (active-low), and vice versa.
+  irActiveLow = highCount > lowCount;
   resetIrGesture();
 
   reply.print(F("IRPOL,"));
-  reply.println(irActiveLow ? F("LOW") : F("HIGH"));
+  reply.print(irActiveLow ? F("LOW") : F("HIGH"));
+  reply.print(F(",H="));
+  reply.print(highCount);
+  reply.print(F(",L="));
+  reply.println(lowCount);
 }
 
 void resetIrGesture() {
