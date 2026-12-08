@@ -31,7 +31,7 @@ let translated,page=0,seq=0,serial=null,demoConnected=false,handAt=0;
 function dialog(title,text){$("dialogTitle").textContent=title;$("dialogText").textContent=text;$("messageDialog").showModal()}
 function setDeviceUI(){
   const demo=!hasSerial;
-  $("deviceBadge").textContent=serial?"LIVE":demoConnected?"READY":demo?"DEMO":"SERIAL";
+  $("deviceBadge").textContent=serial?"LIVE":demoConnected?"READY":isIPad?"iPAD":"SERIAL";
   if(serial){$("deviceStatus").textContent="연결됨 · DotCell 출력 가능";$("connectBtn").textContent="연결 해제"}
   else if(demoConnected){$("deviceStatus").textContent="iPad 시연 연결됨 · 전체 기능 사용 가능";$("connectBtn").textContent="시연 종료"}
   else{$("deviceStatus").textContent=demo?"iPad 시연 모드 · 미리보기 사용 가능":"연결되지 않음 · 미리보기는 사용 가능";$("connectBtn").textContent=demo?"시연 시작":"연결"}
@@ -40,7 +40,7 @@ function render(){
   const cells=translated.pages[page]||[0,0,0,0];
   $("braillePreview").replaceChildren(...cells.map(cell=>{
     const e=document.createElement("div");e.className="braille-cell";
-    for(let bit=0;bit<6;bit++){const d=document.createElement("i");d.className="braille-dot"+((cell&(1<<bit))?" on":"");e.append(d)}
+    for(const bit of [0,3,1,4,2,5]){const d=document.createElement("i");d.className="braille-dot"+((cell&(1<<bit))?" on":"");e.append(d)}
     return e
   }));
   $("unicodePreview").textContent=unicode(cells);$("pageCount").textContent=`${page+1} / ${translated.pages.length}`;
@@ -65,7 +65,7 @@ class SerialTransport{
   async close(){this.closed=true;try{await this.reader?.cancel()}catch{}try{this.reader?.releaseLock()}catch{}try{this.writer?.releaseLock()}catch{}try{await this.port?.close()}catch{}}
 }
 async function refreshPorts(){
-  if(!hasSerial){$("portName").textContent="DotCell Demo Device";$("deviceHint").textContent="iPad에서는 시뮬레이션으로 동작합니다.";return}
+  if(!hasSerial){$("portName").textContent="DotCell";$("deviceHint").textContent="iPad에서는 시뮬레이션으로 동작합니다.";return}
   const ports=await navigator.serial.getPorts();$("portName").textContent=ports.length?portLabel(ports[0]):"Arduino / Bluetooth Serial";$("deviceHint").textContent=ports.length?`허용된 포트 ${ports.length}개`:"연결 버튼에서 포트를 선택합니다.";
 }
 async function connect(){
