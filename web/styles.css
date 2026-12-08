@@ -145,3 +145,40 @@ button{-webkit-tap-highlight-color:transparent}
   .output-card .braille-preview{height:126px}
   .output-card .braille-cell{height:126px}
 }
+
+/* ipad6 overrides */
+:root{color-scheme:light}
+html,body,main,.hero,.demo{background:#fff!important}
+body{min-height:100svh}
+.output-card .output-actions{
+  grid-template-columns:.8fr 1.15fr .8fr 1.05fr;
+}
+.output-card .reset{
+  background:#fff;
+  border-color:#d3d3d8;
+}
+@media (min-width:700px) and (max-width:1180px){
+  .demo{
+    padding:92px 80px 108px;
+  }
+  .app-grid{
+    gap:32px;
+  }
+  .output-card{
+    height:326px;
+  }
+}
+@media (min-width:900px) and (max-width:1180px) and (orientation:landscape){
+  .demo{
+    padding:68px 88px 84px;
+  }
+  .app-grid{
+    gap:28px;
+  }
+  .output-card{
+    height:330px;
+  }
+  .output-card .output-actions{
+    grid-template-columns:1fr 1.2fr;
+  }
+}
