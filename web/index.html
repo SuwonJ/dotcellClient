@@ -1,95 +1,117 @@
 <!doctype html>
 <html lang="ko">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <meta name="theme-color" content="#f8fafc" />
-  <title>DotCell · Desktop Demonstrator</title>
-  <link rel="stylesheet" href="./styles.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="DOT-CELL — 4-cell mechanical braille display demonstrator">
+  <title>DOT-CELL</title>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css">
+  <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-  <header class="topbar">
-    <div>
-      <div class="brand">DotCell</div>
-      <div class="subtitle">4-cell tactile display · desktop demonstrator</div>
-    </div>
-    <div class="status-pill"><span></span><b>DEMO READY</b></div>
-  </header>
-
-  <main class="layout">
-    <aside class="rail left-rail">
-      <section class="panel">
-        <div class="eyebrow">DEVICE</div>
-        <h2>Arduino Nano</h2>
-        <p class="muted">Web Serial · 9600 baud<br>USB 또는 OS에 잡힌 Bluetooth SPP 시리얼 포트를 선택합니다.</p>
-        <div id="connectionPill" class="connection-pill offline"><span></span><b>연결되지 않음</b></div>
-        <button id="connectBtn" class="button primary">시리얼 연결</button>
-        <button id="disconnectBtn" class="button ghost" disabled>연결 해제</button>
-        <button id="simBtn" class="button ghost">시뮬레이션 모드</button>
-        <p id="browserHint" class="tiny muted"></p>
-      </section>
-
-      <section class="panel">
-        <div class="eyebrow">DOCUMENT</div>
-        <h2>전체 문서</h2>
-        <div id="docStats" class="accent">0 cells · 1 page</div>
-        <div class="stat-grid">
-          <div><span>전송</span><b id="transferFlow">대기</b></div>
-          <div><span>하드웨어</span><b id="hardwarePage">—</b></div>
+  <main>
+    <section class="hero" aria-label="DOT-CELL product">
+      <div class="hero-inner">
+        <div class="product-visual">
+          <img src="./assets/dotcell-render.png" alt="DotCell 4셀 기계식 점자 디스플레이 렌더">
         </div>
-        <div class="progress"><i id="progressBar"></i></div>
-        <p class="tiny muted">IR 손 감지 → 250 ms 유지 → 손 이탈 → 다음 4셀</p>
-        <button id="simulateIrBtn" class="button ghost" disabled>손 이탈 시뮬레이션</button>
-      </section>
-    </aside>
-
-    <section class="stage">
-      <section class="panel output-panel">
-        <div class="section-head">
-          <div>
-            <div class="eyebrow">BRAILLE OUTPUT</div>
-            <h1>정보를 손끝의 네 칸으로</h1>
-          </div>
-          <div id="pageCounter" class="page-counter">PAGE 01 / 01</div>
+        <div class="identity">
+          <img class="wordmark" src="./assets/dotcell-wordmark.png" alt="DOT-CELL">
+          <p>
+            Developed by Suwon Jang<br>
+            Designed by Hyeonseo Kim<br>
+            Designed &amp; Developed in 2026<br>
+            © 2026 Team 아두이노사우르스(26-2창의적공학설계). All rights reserved.<br>
+            Version 1.0.0
+          </p>
         </div>
-
-        <div id="brailleCells" class="braille-grid" aria-label="4셀 점자 미리보기"></div>
-        <div id="unicodePreview" class="unicode-preview">⠀⠀⠀⠀</div>
-
-        <div class="actions three">
-          <button id="prevBtn" class="button ghost">이전</button>
-          <button id="sendBtn" class="button primary">전체 전송</button>
-          <button id="nextBtn" class="button ghost">다음</button>
-        </div>
-        <div id="transportStatus" class="transport-status">텍스트를 점자로 변환한 뒤 전체 문서를 전송하세요.</div>
-      </section>
-
-      <section class="panel">
-        <div class="eyebrow">TEXT INPUT</div>
-        <textarea id="textInput" rows="5" spellcheck="false">안녕하세요 DotCell
-브라우저에서 전체 문서를 전송합니다.</textarea>
-        <div class="actions two">
-          <button id="convertBtn" class="button primary">점자 변환</button>
-          <button id="sampleBtn" class="button ghost">예제 불러오기</button>
-        </div>
-        <p id="translationNotice" class="tiny muted">Android와 동일한 자모 분해 기반 시험용 점역입니다.</p>
-      </section>
+      </div>
+      <a class="scroll-cue" href="#demo" aria-label="데모로 이동">SCROLL</a>
     </section>
 
-    <aside class="rail right-rail">
-      <section class="panel log-panel">
-        <div class="eyebrow">LIVE PROTOCOL</div>
-        <h2>Serial console</h2>
-        <p class="muted">B → D … → E 전송과 Arduino ACK/PAGE 이벤트를 실시간으로 표시합니다.</p>
-        <div id="log" class="terminal" aria-live="polite"></div>
-        <button id="clearLogBtn" class="button ghost">로그 지우기</button>
-      </section>
-      <section class="panel note">
-        <div class="eyebrow">PROTOTYPE</div>
-        <p>이 웹 데모와 Android 앱은 같은 6점 점자 셀 포맷과 문서 전송 프로토콜을 사용합니다. 한국어 점역은 인증된 완전 점역기가 아닙니다.</p>
-      </section>
-    </aside>
+    <section class="demo" id="demo" aria-label="DOT-CELL interactive demo">
+      <div class="app-grid">
+        <article class="card device-card">
+          <h2>01 디바이스</h2>
+          <p id="deviceStatus" class="sub">연결되지 않음 · 미리보기는 사용 가능</p>
+
+          <button id="portField" class="field device-field" type="button">
+            <span>페어링된 블루투스 장치</span>
+            <strong id="portName">HC-05 (98:D3:31:...)</strong>
+          </button>
+
+          <div class="button-row device-actions">
+            <button id="refreshBtn" class="pill outline" type="button">새로고침</button>
+            <button id="connectBtn" class="pill primary" type="button">연결</button>
+          </div>
+          <p id="deviceHint" class="card-note">&nbsp;</p>
+        </article>
+
+        <article class="card input-card">
+          <h2>02 콘텐츠 입력</h2>
+
+          <label class="field text-field">
+            <span>텍스트</span>
+            <textarea id="textInput" rows="2">안녕하세요 DotCell</textarea>
+          </label>
+
+          <div class="button-row content-actions">
+            <button id="convertBtn" class="pill primary" type="button">점자 변환</button>
+            <button id="ocrBtn" class="pill outline" type="button">이미지 OCR</button>
+            <input id="ocrInput" type="file" accept="image/*" hidden>
+          </div>
+
+          <p id="translationNote" class="card-note">한글은 자모 분해 기반 시험용 점역입니다.<br>약자·문맥 규칙은 미적용입니다.</p>
+        </article>
+
+        <article class="card output-card">
+          <header class="card-head">
+            <h2>03 점자 출력</h2>
+            <span id="pageCount">1 / 1</span>
+          </header>
+
+          <div id="braillePreview" class="braille-preview" aria-label="4셀 점자 미리보기"></div>
+          <div id="unicodePreview" class="unicode">⠀⠀⠀⠀</div>
+
+          <div class="button-row output-actions">
+            <button id="prevBtn" class="pill outline" type="button">이전</button>
+            <button id="sendBtn" class="pill primary" type="button">전체 전송</button>
+            <button id="nextBtn" class="pill outline" type="button">다음</button>
+          </div>
+
+          <p id="outputNote" class="card-note">전체 전송 · Arduino 저장 · IR 손 이탈 시 자동 넘김</p>
+        </article>
+
+        <article class="card external-card">
+          <h2>04 외부 입력</h2>
+          <p id="externalStatus" class="sub">마지막 외부 입력: 없음</p>
+
+          <label class="switch-row">
+            <span>수신 시 전체 내용을<br>DotCell에 자동 전송</span>
+            <input id="autoSend" type="checkbox">
+            <i aria-hidden="true"></i>
+          </label>
+
+          <div class="button-row external-actions">
+            <button id="notificationBtn" class="pill outline" type="button">알림 접근 설정</button>
+            <button id="accessibilityBtn" class="pill outline" type="button">접근성 설정</button>
+          </div>
+
+          <p id="externalNote" class="card-note">웹에서는 OS 알림·접근성 포커스 수집이 제한됩니다.<br>모바일 앱에서 동일 기능을 지원합니다.</p>
+        </article>
+      </div>
+    </section>
   </main>
+
+  <dialog id="messageDialog">
+    <form method="dialog">
+      <strong id="dialogTitle">DOT-CELL</strong>
+      <p id="dialogText"></p>
+      <button class="pill primary">확인</button>
+    </form>
+  </dialog>
 
   <script type="module" src="./app.js"></script>
 </body>

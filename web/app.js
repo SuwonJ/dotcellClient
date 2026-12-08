@@ -1,12 +1,7 @@
-const $ = (id) => document.getElementById(id);
-const MAX_DOCUMENT_CELLS = 512;
-const CHUNK_CELLS = 16;
-
+const $=id=>document.getElementById(id);
+const MAX_DOCUMENT_CELLS=512,CHUNK_CELLS=16;
 function dots(pattern){let n=0;for(const ch of pattern){const d=ch.charCodeAt(0)-48;if(d>=1&&d<=6)n|=1<<(d-1)}return n}
-const latin=Object.fromEntries(Object.entries({
-a:"1",b:"12",c:"14",d:"145",e:"15",f:"124",g:"1245",h:"125",i:"24",j:"245",
-k:"13",l:"123",m:"134",n:"1345",o:"135",p:"1234",q:"12345",r:"1235",s:"234",t:"2345",
-u:"136",v:"1236",w:"2456",x:"1346",y:"13456",z:"1356"}).map(([k,v])=>[k,dots(v)]));
+const latin=Object.fromEntries(Object.entries({a:"1",b:"12",c:"14",d:"145",e:"15",f:"124",g:"1245",h:"125",i:"24",j:"245",k:"13",l:"123",m:"134",n:"1345",o:"135",p:"1234",q:"12345",r:"1235",s:"234",t:"2345",u:"136",v:"1236",w:"2456",x:"1346",y:"13456",z:"1356"}).map(([k,v])=>[k,dots(v)]));
 const punctuation=Object.fromEntries(Object.entries({".":"256",",":"2","?":"236","!":"235",":":"25",";":"23","-":"36","/":"34","\n":"0"," ":"0"}).map(([k,v])=>[k,dots(v)]));
 const initial=["4","6,4","14","24","6,24","5","15","45","6,45","6","6,6","","46","6,46","56","124","125","145","245"];
 const medial=["126","1235","345","345,1235","234","1345","156","34","136","1236","1236,1235","13456","346","134","1234","1234,1235","134,1235","146","246","2456","135"];
@@ -26,102 +21,87 @@ function translate(input){
   }
   const pages=[];for(let i=0;i<out.length;i+=4){const p=out.slice(i,i+4);while(p.length<4)p.push(0);pages.push(p)}
   if(!pages.length)pages.push([0,0,0,0]);
-  return {cells:out,pages,korean,unsupported};
+  return{cells:out,pages,korean,unsupported}
 }
-function asUnicode(cells){return cells.map(v=>String.fromCodePoint(0x2800+v)).join("")}
+function unicode(cells){return cells.map(v=>String.fromCodePoint(0x2800+v)).join("")}
+let translated=translate($("textInput").value),page=0,seq=0,serial=null;
 
-let translated=translate($("textInput").value), previewPage=0, hardwarePage=0, mode="offline", seq=0;
-let transport=null;
-
-function time(){return new Date().toLocaleTimeString("ko-KR",{hour12:false,hour:"2-digit",minute:"2-digit",second:"2-digit"})}
-function log(kind,msg){
-  const line=document.createElement("div");line.className="logline "+kind;line.textContent=`${time()}  ${kind.toUpperCase().padEnd(4)}  ${msg}`;
-  $("log").append(line);$("log").scrollTop=$("log").scrollHeight;
-}
+function dialog(title,text){$("dialogTitle").textContent=title;$("dialogText").textContent=text;$("messageDialog").showModal()}
 function render(){
-  const pages=translated.pages,total=pages.length,cells=pages[Math.min(previewPage,total-1)];
-  $("brailleCells").innerHTML="";
-  cells.forEach((cell,i)=>{
-    const el=document.createElement("div");el.className="braille-cell";
-    const label=document.createElement("span");label.className="cell-label";label.textContent=String(i+1).padStart(2,"0");el.append(label);
-    for(let bit=0;bit<6;bit++){const dot=document.createElement("i");dot.className="dot"+((cell&(1<<bit))?" on":"");el.append(dot)}
-    $("brailleCells").append(el);
-  });
-  $("unicodePreview").textContent=asUnicode(cells);
-  $("pageCounter").textContent=`PAGE ${String(previewPage+1).padStart(2,"0")} / ${String(total).padStart(2,"0")}`;
-  $("prevBtn").disabled=previewPage<=0;$("nextBtn").disabled=previewPage>=total-1;
-  $("docStats").textContent=`${translated.cells.length} cells · ${total} page${total===1?"":"s"}`;
-  $("hardwarePage").textContent=hardwarePage? `${hardwarePage} / ${total}`:"—";
-  $("progressBar").style.width=hardwarePage? `${Math.min(100,hardwarePage/total*100)}%`:"0%";
-  $("simulateIrBtn").disabled=mode!=="sim"||hardwarePage>=total;
+  const cells=translated.pages[page]||[0,0,0,0];
+  $("braillePreview").replaceChildren(...cells.map(cell=>{
+    const e=document.createElement("div");e.className="braille-cell";
+    for(let bit=0;bit<6;bit++){const d=document.createElement("i");d.className="braille-dot"+((cell&(1<<bit))?" on":"");e.append(d)}
+    return e
+  }));
+  $("unicodePreview").textContent=unicode(cells);
+  $("pageCount").textContent=`${page+1} / ${translated.pages.length}`;
+  $("prevBtn").disabled=page===0;$("nextBtn").disabled=page>=translated.pages.length-1;
 }
 function convert(){
-  translated=translate($("textInput").value);previewPage=0;hardwarePage=0;
-  const extra=[];if(translated.korean)extra.push(`한글 ${translated.cells.length}셀`);if(translated.unsupported)extra.push(`미지원 ${translated.unsupported}자 → ⠿`);
-  if(translated.cells.length>MAX_DOCUMENT_CELLS)extra.push(`전송 한도 ${MAX_DOCUMENT_CELLS}셀 초과`);
-  $("translationNotice").textContent="Android와 동일한 자모 분해 기반 시험용 점역입니다. "+extra.join(" · ");
-  $("transportStatus").textContent="변환 완료 · 전체 전송 대기";$("transferFlow").textContent="대기";render();
+  translated=translate($("textInput").value);page=0;render();
+  let note="한글은 자모 분해 기반 시험용 점역입니다. 약자·문맥 규칙은 미적용입니다.";
+  if(translated.unsupported)note+=` 미지원 문자 ${translated.unsupported}개는 ⠿로 표시됩니다.`;
+  if(translated.cells.length>MAX_DOCUMENT_CELLS)note+=` 전송 한도 ${MAX_DOCUMENT_CELLS}셀을 초과했습니다.`;
+  $("translationNote").textContent=note;
+  $("outputNote").textContent=`${translated.cells.length}셀 · 전체 전송 · Arduino 저장 · IR 손 이탈 시 자동 넘김`;
 }
-function setMode(next,label){
-  mode=next;const pill=$("connectionPill");pill.className="connection-pill "+(next==="offline"?"offline":next==="sim"?"sim":"");
-  pill.querySelector("b").textContent=label;$("connectBtn").disabled=next==="serial";$("disconnectBtn").disabled=next!=="serial";
-  $("simBtn").textContent=next==="sim"?"시뮬레이션 종료":"시뮬레이션 모드";render();
+function portLabel(port){
+  const i=port.getInfo?.()||{};
+  if(i.usbVendorId||i.usbProductId)return `USB ${i.usbVendorId?.toString(16).toUpperCase()||"----"}:${i.usbProductId?.toString(16).toUpperCase()||"----"}`;
+  return "Arduino / Bluetooth Serial";
 }
-function onIncomingLine(line){
-  log(line.startsWith("ERR")?"err":line.startsWith("ACK")||line.startsWith("PAGE")?"rx":"info",line);
-  if(line.startsWith("PAGE,")){
-    const p=line.split(",");const current=Number(p[1]),total=Number(p[2]);
-    if(Number.isFinite(current)&&current>0){hardwarePage=current;previewPage=Math.min(current-1,translated.pages.length-1);$("transportStatus").textContent=`하드웨어 페이지 ${current} / ${total} · IR 다음 입력 대기`;render()}
-  }
-}
-class SerialLink{
+class SerialTransport{
   constructor(){this.port=null;this.reader=null;this.writer=null;this.buffer="";this.waiters=[];this.closed=false}
-  async connect(){
-    if(!("serial" in navigator))throw new Error("이 브라우저는 Web Serial을 지원하지 않습니다.");
-    this.port=await navigator.serial.requestPort();await this.port.open({baudRate:9600});
-    this.writer=this.port.writable.getWriter();this.closed=false;this.readLoop();
+  async connect(port){
+    this.port=port||await navigator.serial.requestPort();
+    await this.port.open({baudRate:9600});this.writer=this.port.writable.getWriter();this.closed=false;this.readLoop();return portLabel(this.port)
   }
   async readLoop(){
-    const decoder=new TextDecoder();this.reader=this.port.readable.getReader();
-    try{while(!this.closed){const {value,done}=await this.reader.read();if(done)break;this.buffer+=decoder.decode(value,{stream:true});let idx;while((idx=this.buffer.indexOf("\n"))>=0){const line=this.buffer.slice(0,idx).replace(/\r/g,"").trim();this.buffer=this.buffer.slice(idx+1);if(line)this.dispatch(line)}}}
-    catch(e){if(!this.closed)log("err","READ "+e.message)}
-    finally{try{this.reader?.releaseLock()}catch{}}
+    const dec=new TextDecoder();this.reader=this.port.readable.getReader();
+    try{while(!this.closed){const {value,done}=await this.reader.read();if(done)break;this.buffer+=dec.decode(value,{stream:true});let i;while((i=this.buffer.indexOf("\n"))>=0){const line=this.buffer.slice(0,i).replace(/\r/g,"").trim();this.buffer=this.buffer.slice(i+1);if(line)this.dispatch(line)}}}catch(e){if(!this.closed)$("deviceHint").textContent=e.message}
   }
-  dispatch(line){onIncomingLine(line);for(const w of [...this.waiters])if(w.predicate(line)){clearTimeout(w.timer);this.waiters.splice(this.waiters.indexOf(w),1);w.resolve(line);break}}
-  waitFor(predicate,timeout=2300){return new Promise((resolve,reject)=>{const w={predicate,resolve,reject,timer:null};w.timer=setTimeout(()=>{const i=this.waiters.indexOf(w);if(i>=0)this.waiters.splice(i,1);reject(new Error("ACK 시간 초과"))},timeout);this.waiters.push(w)})}
-  async write(line){log("tx",line);await this.writer.write(new TextEncoder().encode(line+"\n"))}
-  async exchange(command,id,stage){
-    let last=null;for(let attempt=0;attempt<2;attempt++){try{const wait=this.waitFor(line=>{const p=line.split(",");return (p[0]==="ACK"&&p[1]===String(id)&&(stage? p[2]===stage:true))||(p[0]==="ERR"&&(p[1]===String(id)||p[1]==="-"))});await this.write(command);const line=await wait;if(line.startsWith("ERR"))throw new Error(line);return line}catch(e){last=e;log("info",`retry ${attempt+1}/2 · ${e.message}`)}}throw last||new Error("전송 실패")
+  dispatch(line){
+    if(line.startsWith("PAGE,")){const p=line.split(","),cur=Number(p[1]);if(Number.isFinite(cur)&&cur>0){page=Math.min(cur-1,translated.pages.length-1);render();$("outputNote").textContent=`하드웨어 페이지 ${cur} / ${p[2]} · IR 다음 입력 대기`}}
+    for(const w of [...this.waiters])if(w.test(line)){clearTimeout(w.timer);this.waiters.splice(this.waiters.indexOf(w),1);w.resolve(line);break}
   }
-  async sendDocument(cells){
+  wait(test,ms=2400){return new Promise((resolve,reject)=>{const w={test,resolve,reject,timer:setTimeout(()=>{const i=this.waiters.indexOf(w);if(i>=0)this.waiters.splice(i,1);reject(new Error("Arduino 응답 시간 초과"))},ms)};this.waiters.push(w)})}
+  async exchange(cmd,id,stage){
+    let last;for(let n=0;n<2;n++){try{const wait=this.wait(line=>{const p=line.split(",");return(p[0]==="ACK"&&p[1]===String(id)&&p[2]===stage)||(p[0]==="ERR"&&(p[1]===String(id)||p[1]==="-"))});await this.writer.write(new TextEncoder().encode(cmd+"\n"));const line=await wait;if(line.startsWith("ERR"))throw new Error(line);return line}catch(e){last=e}}throw last
+  }
+  async send(cells){
     const id=seq=(seq+1)%10000;await this.exchange(`B,${id},${cells.length}`,id,"B");
     for(let off=0;off<cells.length;off+=CHUNK_CELLS){const chunk=cells.slice(off,off+CHUNK_CELLS);const hex=chunk.map(v=>v.toString(16).padStart(2,"0").toUpperCase()).join("");await this.exchange(`D,${id},${off},${hex}`,id,"D")}
-    return await this.exchange(`E,${id}`,id,"E");
+    return this.exchange(`E,${id}`,id,"E")
   }
   async close(){this.closed=true;try{await this.reader?.cancel()}catch{}try{this.reader?.releaseLock()}catch{}try{this.writer?.releaseLock()}catch{}try{await this.port?.close()}catch{}}
 }
-async function connect(){
-  try{transport=new SerialLink();await transport.connect();setMode("serial","시리얼 연결됨");log("info","CONNECTED · 9600 baud");$("transportStatus").textContent="연결됨 · 점자 문서를 전송할 수 있습니다."}
-  catch(e){transport=null;setMode("offline","연결되지 않음");log("err",e.message)}
+async function refreshPorts(){
+  if(!("serial" in navigator)){ $("portName").textContent="Web Serial 미지원"; return }
+  const ports=await navigator.serial.getPorts();
+  $("portName").textContent=ports.length?portLabel(ports[0]):"HC-05 (98:D3:31:...)";
+  $("deviceHint").textContent=ports.length?`허용된 포트 ${ports.length}개`:"새 포트는 연결 버튼에서 선택합니다.";
 }
-async function disconnect(){if(transport)await transport.close();transport=null;setMode("offline","연결되지 않음");log("info","DISCONNECTED")}
-async function sendDocument(){
-  if(translated.cells.length>MAX_DOCUMENT_CELLS){$("transportStatus").textContent=`전송 실패 · ${translated.cells.length}셀 / 최대 ${MAX_DOCUMENT_CELLS}셀`;return}
-  if(mode==="offline"){$("transportStatus").textContent="시리얼에 연결하거나 시뮬레이션 모드를 켜세요.";return}
-  $("sendBtn").disabled=true;$("transferFlow").textContent="B → D… → E";hardwarePage=0;render();
-  try{
-    if(mode==="serial"){const ack=await transport.sendDocument(translated.cells);const parts=ack.split(",");hardwarePage=1;previewPage=0;log("info",`READY · ${parts[3]||translated.pages.length} pages`)}
-    else{const id=seq=(seq+1)%10000;log("tx",`B,${id},${translated.cells.length}`);await delay(180);log("rx",`ACK,${id},B,${translated.cells.length}`);for(let off=0;off<translated.cells.length;off+=CHUNK_CELLS){const n=Math.min(CHUNK_CELLS,translated.cells.length-off);log("tx",`D,${id},${off},<${n} cells>`);await delay(120);log("rx",`ACK,${id},D,${off+n}`)}log("tx",`E,${id}`);await delay(250);log("rx",`ACK,${id},E,${translated.pages.length}`);hardwarePage=1;previewPage=0;log("rx",`PAGE,1,${translated.pages.length},12`)}
-    $("transportStatus").textContent=`전송 완료 · ${translated.cells.length}셀 · IR 자동 넘김 대기`;render();
-  }catch(e){$("transportStatus").textContent="전송 실패 · "+e.message;log("err",e.message)}
+async function connect(){
+  if(!("serial" in navigator)){dialog("Web Serial 미지원","데스크탑 Chrome 또는 Edge에서 열어주세요.");return}
+  if(serial){await serial.close();serial=null;$("connectBtn").textContent="연결";$("deviceStatus").textContent="연결되지 않음 · 미리보기는 사용 가능";$("deviceHint").textContent="";return}
+  try{serial=new SerialTransport();const name=await serial.connect();$("portName").textContent=name;$("connectBtn").textContent="연결 해제";$("deviceStatus").textContent="연결됨 · DotCell 출력 가능";$("deviceHint").textContent="9600 baud"}
+  catch(e){serial=null;$("deviceHint").textContent=e.message}
+}
+async function send(){
+  if(!serial){$("outputNote").textContent="먼저 01 디바이스에서 DotCell을 연결하세요.";return}
+  if(translated.cells.length>MAX_DOCUMENT_CELLS){$("outputNote").textContent=`문서가 ${translated.cells.length}셀입니다 · 최대 ${MAX_DOCUMENT_CELLS}셀`;return}
+  $("sendBtn").disabled=true;$("outputNote").textContent="전체 문서를 전송하는 중…";
+  try{const ack=await serial.send(translated.cells);page=0;render();$("outputNote").textContent=`전송 완료 · ${ack.split(",")[3]||translated.pages.length}페이지 · IR 자동 넘김 대기`}
+  catch(e){$("outputNote").textContent="전송 실패 · "+e.message}
   finally{$("sendBtn").disabled=false}
 }
-function delay(ms){return new Promise(r=>setTimeout(r,ms))}
-$("convertBtn").onclick=convert;$("sampleBtn").onclick=()=>{$("textInput").value="DotCell은 네 칸의 점자를 손끝으로 전달합니다.\nHello 2026!";convert()};
-$("prevBtn").onclick=()=>{if(previewPage>0){previewPage--;render()}};$("nextBtn").onclick=()=>{if(previewPage<translated.pages.length-1){previewPage++;render()}};
-$("connectBtn").onclick=connect;$("disconnectBtn").onclick=disconnect;$("sendBtn").onclick=sendDocument;
-$("simBtn").onclick=()=>{if(mode==="sim"){setMode("offline","연결되지 않음");log("info","SIMULATION OFF")}else{if(mode==="serial")return;setMode("sim","시뮬레이션");log("info","SIMULATION ON")}};
-$("simulateIrBtn").onclick=()=>{if(mode==="sim"&&hardwarePage&&hardwarePage<translated.pages.length){hardwarePage++;previewPage=hardwarePage-1;log("rx",`PAGE,${hardwarePage},${translated.pages.length},4`);$("transportStatus").textContent=`가상 IR · 페이지 ${hardwarePage} / ${translated.pages.length}`;render()}};
-$("clearLogBtn").onclick=()=>{$("log").innerHTML=""};
-$("browserHint").textContent=("serial" in navigator)?"Chrome/Edge 계열에서 시리얼 연결 가능":"Web Serial 미지원 브라우저 · 시뮬레이션만 사용 가능";
-convert();log("info","DotCell web demonstrator ready");
+
+$("refreshBtn").onclick=refreshPorts;$("portField").onclick=refreshPorts;$("connectBtn").onclick=connect;
+$("convertBtn").onclick=convert;$("prevBtn").onclick=()=>{if(page>0){page--;render()}};$("nextBtn").onclick=()=>{if(page<translated.pages.length-1){page++;render()}};$("sendBtn").onclick=send;
+$("ocrBtn").onclick=()=>$("ocrInput").click();
+$("ocrInput").onchange=()=>{if($("ocrInput").files?.length)dialog("이미지 OCR","웹 시연판은 UI만 유지합니다. 한국어 OCR은 Android 앱의 ML Kit 구현에서 지원합니다.")};
+$("notificationBtn").onclick=async()=>{if(!("Notification" in window)){dialog("알림 접근 설정","이 브라우저는 Notification API를 지원하지 않습니다.");return}const p=await Notification.requestPermission();$("externalNote").textContent=p==="granted"?"웹 알림 권한이 허용되었습니다. OS 알림 수집 기능은 Android 앱에서 지원합니다.":"알림 권한이 허용되지 않았습니다."};
+$("accessibilityBtn").onclick=()=>dialog("접근성 설정","브라우저에서는 다른 앱의 접근성 포커스를 읽을 수 없습니다. 이 기능은 Android AccessibilityService에서 지원합니다.");
+$("autoSend").onchange=()=>{if($("autoSend").checked)$("externalNote").textContent="웹에서는 외부 앱 자동 수신이 제한됩니다. Android 앱 연결 시 자동 전송을 사용할 수 있습니다.";else $("externalNote").textContent="웹에서는 OS 알림·접근성 포커스 수집이 제한됩니다. 모바일 앱에서 동일 기능을 지원합니다."};
+convert();refreshPorts();
