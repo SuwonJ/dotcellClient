@@ -27,7 +27,7 @@ button{-webkit-tap-highlight-color:transparent}
 .demo-heading{width:min(1469px,calc(100vw - 64px));margin:0 auto 20px;display:flex;align-items:flex-end;justify-content:space-between;gap:24px}
 .demo-heading span{font-size:11px;letter-spacing:.13em;color:#9a9a9f;font-weight:700}
 .demo-heading strong{font-size:18px;letter-spacing:-.025em}
-.app-grid{width:min(1469px,calc(100vw - 64px));margin:0 auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
+.app-grid{width:min(1469px,calc(100vw - 64px));margin:0 auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
 .card{
   min-width:0;height:310px;padding:20px;border-radius:19px;background:var(--card);
   border:1px solid var(--line);overflow:hidden;
@@ -104,4 +104,28 @@ button{-webkit-tap-highlight-color:transparent}
   .identity{display:flex;align-items:flex-end;justify-content:space-between;gap:18px}.wordmark{width:176px;margin:0}.identity p{font-size:8.5px}.scroll-cue{display:none}
   .demo{padding:28px 16px 48px;min-height:auto}.demo-heading,.app-grid{width:100%}.demo-heading{display:block}.demo-heading strong{display:block;margin-top:5px}
   .app-grid{grid-template-columns:1fr}.card{height:auto;min-height:320px}
+}
+/* Simplified iPad presentation: no preview/simulation controls */
+.output-summary{
+  height:112px;margin-top:16px;border:1px solid var(--line);border-radius:18px;
+  display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;
+  align-content:center;column-gap:14px;padding:18px 20px;background:#fafafa;
+}
+.output-summary>span{grid-row:1/3;color:var(--soft);font-size:12px;align-self:center}
+.output-summary>strong{font-size:26px;line-height:1.1;letter-spacing:-.03em}
+.output-summary>small{font-size:13px;color:var(--muted);margin-top:4px}
+.send-wide{width:100%;margin-top:12px}
+@media (min-width:700px) and (max-width:1180px){
+  .app-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
+  .output-card{grid-column:1/-1;height:250px}
+  .output-card .output-summary{height:92px}
+}
+@media (min-width:900px) and (max-width:1180px) and (orientation:landscape){
+  .app-grid{grid-template-columns:repeat(3,minmax(0,1fr));}
+  .output-card{grid-column:auto;height:302px}
+  .output-card .output-summary{height:112px}
+}
+@media(max-width:699px){
+  .app-grid{grid-template-columns:1fr}
+  .output-card{grid-column:auto}
 }
