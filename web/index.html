@@ -10,7 +10,7 @@
   <title>DOT-CELL</title>
   <link rel="preconnect" href="https://cdn.jsdelivr.net">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css">
-  <link rel="stylesheet" href="./styles.css?v=ipad3">
+  <link rel="stylesheet" href="./styles.css?v=ipad4">
 </head>
 <body>
   <main>
@@ -33,7 +33,7 @@
             <h2>01 디바이스</h2>
             <span id="deviceBadge" class="badge">iPAD</span>
           </div>
-          <p id="deviceStatus" class="sub">iPad 시연 모드 · 미리보기 사용 가능</p>
+          <p id="deviceStatus" class="sub">iPad에서 입력과 전송 기능을 사용할 수 있습니다.</p>
 
           <button id="portField" class="field device-field" type="button">
             <span>출력 장치</span>
@@ -64,35 +64,17 @@
         <article class="card output-card">
           <header class="card-head">
             <h2>03 점자 출력</h2>
-            <span id="pageCount">1 / 1</span>
+            <span id="pageCount">—</span>
           </header>
 
-          <div id="braillePreview" class="braille-preview" aria-label="4셀 점자 미리보기"></div>
-          <div id="unicodePreview" class="unicode">⠀⠀⠀⠀</div>
-
-          <div class="button-row output-actions">
-            <button id="prevBtn" class="pill outline" type="button">이전</button>
-            <button id="sendBtn" class="pill primary" type="button">전체 전송</button>
-            <button id="nextBtn" class="pill outline" type="button">다음</button>
+          <div class="output-summary">
+            <span>문서</span>
+            <strong id="cellCount">0셀</strong>
+            <small id="pageSummary">0페이지</small>
           </div>
-          <p id="outputNote" class="card-note">전체 전송 · Arduino 저장 · IR 손 이탈 시 자동 넘김</p>
-        </article>
 
-        <article class="card control-card">
-          <h2>04 시연 제어</h2>
-          <p id="controlStatus" class="sub">IR 동작을 화면에서 재현할 수 있습니다.</p>
-
-          <label class="switch-row">
-            <span>IR 자동 넘김<br>시뮬레이션</span>
-            <input id="autoIr" type="checkbox" checked>
-            <i aria-hidden="true"></i>
-          </label>
-
-          <div class="button-row control-actions">
-            <button id="handBtn" class="pill outline" type="button">손 감지</button>
-            <button id="leaveBtn" class="pill primary" type="button">손 이탈</button>
-          </div>
-          <p id="controlNote" class="card-note">250 ms 이상 손 감지 후 이탈하면 다음 4셀로 이동합니다.</p>
+          <button id="sendBtn" class="pill primary send-wide" type="button">전체 전송</button>
+          <p id="outputNote" class="card-note">Arduino에 전체 문서를 저장하고, 이후 IR 입력으로 다음 페이지를 표시합니다.</p>
         </article>
       </div>
     </section>
@@ -106,6 +88,6 @@
     </form>
   </dialog>
 
-  <script type="module" src="./app.js?v=ipad3"></script>
+  <script type="module" src="./app.js?v=ipad4"></script>
 </body>
 </html>
