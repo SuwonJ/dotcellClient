@@ -272,3 +272,58 @@ main,.hero,.app-section{background:#fff}
 @media (prefers-reduced-motion:reduce){
   .hero,.product-visual{transition:none !important}
 }
+
+
+/* qr1 */
+.hero{position:relative}
+.qr-link{
+  position:absolute;
+  top:28px;
+  right:32px;
+  z-index:4;
+  width:160px;
+  height:160px;
+  padding:8px;
+  display:block;
+  background:#fff;
+  border:1px solid #ececef;
+  border-radius:14px;
+  box-shadow:0 8px 28px rgba(0,0,0,.05);
+  transition:transform 160ms ease, box-shadow 160ms ease;
+}
+.qr-link:hover{
+  transform:translateY(-2px);
+  box-shadow:0 12px 32px rgba(0,0,0,.08);
+}
+.qr-link img{
+  display:block;
+  width:100%;
+  height:100%;
+}
+
+@media (min-width:700px) and (max-width:1180px){
+  .qr-link{
+    top:24px;
+    right:28px;
+    width:128px;
+    height:128px;
+    padding:7px;
+    border-radius:12px;
+  }
+}
+
+@media (max-width:699px){
+  .qr-link{
+    top:18px;
+    right:20px;
+    width:88px;
+    height:88px;
+    padding:5px;
+    border-radius:10px;
+    box-shadow:0 6px 20px rgba(0,0,0,.06);
+  }
+}
+
+@media (prefers-reduced-motion:reduce){
+  .qr-link{transition:none}
+}
